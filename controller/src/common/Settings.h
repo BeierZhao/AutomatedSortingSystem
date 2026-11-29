@@ -1,11 +1,13 @@
 // Network settings that can be changed without rebuilding.
 //
 // They are stored in the ESP32's flash (NVS) by the serial HMI panel. A
-// value that was never stored falls back to include/NetConfig.h. Changes
-// take effect at the next boot.
+// value that was never stored falls back to include/NetConfig.h. A stored
+// value is applied at once through the onApply() callback (NetApply.h:
+// the SCADA receiver switches over, Wi-Fi reconnects).
 #pragma once
 
 #include <Arduino.h>
+#include <functional>
 
 struct DeviceSettings {
     String wifiSsid;
@@ -24,11 +26,15 @@ namespace settings {
 // Reads the stored settings. Call once at the start of setup().
 void load();
 
-// The settings this boot is running with. Never changes after load().
-const DeviceSettings &active();
+// The settings in use now (a copy). Changes whenever set() or clear()
+// stores something.
+DeviceSettings active();
 
-// What is stored now, which is what the next boot will use.
-DeviceSettings stored();
+// Called after set() stored a value (key in upper case: SSID, PASS,
+// GWHOST, GWPORT, STPATH, ALPATH, SRPATH) or clear() ("ALL"), in the
+// task that called them.
+using ApplyFn = std::function<void(const char *key)>;
+void onApply(ApplyFn fn);
 
 // Stores one value. Keys: SSID, PASS, GWHOST, GWPORT, STPATH, ALPATH,
 // SRPATH (case-insensitive). An empty STPATH, ALPATH or SRPATH forgets the
@@ -36,7 +42,7 @@ DeviceSettings stored();
 // error text.
 const char *set(const char *key, const char *value);
 
-// Forgets all stored values, so the next boot uses NetConfig.h again.
+// Forgets all stored values and applies the NetConfig.h defaults.
 void clear();
 
 }  // namespace settings

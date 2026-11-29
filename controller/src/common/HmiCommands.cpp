@@ -56,22 +56,22 @@ void printInfo(Stream &io) {
     info["y"] = round1(p.y);
     info["z"] = round1(p.z);
 
+    const DeviceSettings net = settings::active();
     const bool connected = WiFi.status() == WL_CONNECTED;
     JsonObject wifi = info["wifi"].to<JsonObject>();
     wifi["connected"] = connected;
-    wifi["ssid"] = settings::active().wifiSsid;
+    wifi["ssid"] = net.wifiSsid;
     wifi["ip"] = connected ? WiFi.localIP().toString() : String("");
     wifi["rssi"] = connected ? WiFi.RSSI() : 0;
-    wifi["gwhost"] = settings::active().scadaHost;
-    wifi["gwport"] = settings::active().scadaPort;
-    wifi["stpath"] = settings::active().scadaStatusPath;
-    wifi["alpath"] = settings::active().scadaAlarmPath;
-    wifi["srpath"] = settings::active().scadaResultPath;
+    wifi["gwhost"] = net.scadaHost;
+    wifi["gwport"] = net.scadaPort;
+    wifi["stpath"] = net.scadaStatusPath;
+    wifi["alpath"] = net.scadaAlarmPath;
+    wifi["srpath"] = net.scadaResultPath;
 
-    // Stored values = what the next boot will use. The password itself is
-    // never printed.
-    const DeviceSettings stored = settings::stored();
-    const DeviceSettings &active = settings::active();
+    // Stored values, applied at once (so "pending" is always false). The
+    // password itself is never printed.
+    const DeviceSettings &stored = net;
     JsonObject cfgOut = info["cfg"].to<JsonObject>();
     cfgOut["ssid"] = stored.wifiSsid;
     cfgOut["pass_set"] = stored.wifiPassword.length() > 0;
@@ -80,13 +80,7 @@ void printInfo(Stream &io) {
     cfgOut["stpath"] = stored.scadaStatusPath;
     cfgOut["alpath"] = stored.scadaAlarmPath;
     cfgOut["srpath"] = stored.scadaResultPath;
-    cfgOut["pending"] = stored.wifiSsid != active.wifiSsid ||
-                        stored.wifiPassword != active.wifiPassword ||
-                        stored.scadaHost != active.scadaHost ||
-                        stored.scadaPort != active.scadaPort ||
-                        stored.scadaStatusPath != active.scadaStatusPath ||
-                        stored.scadaAlarmPath != active.scadaAlarmPath ||
-                        stored.scadaResultPath != active.scadaResultPath;
+    cfgOut["pending"] = false;
 
     if (g_extra) g_extra(info);
 
@@ -144,14 +138,14 @@ bool handle(char *line, Stream &io) {
         if (error) {
             io.printf("#CFG:ERR %s\n", error);
         } else {
-            io.printf("#CFG:OK %s stored, REBOOT to apply\n", key);
+            io.printf("#CFG:OK %s stored and applied\n", key);
         }
         return true;
     }
     if (strcasecmp(line, "FACTORY") == 0) {
         if (!configAllowed(io)) return true;
         settings::clear();
-        io.println(F("#CFG:OK stored settings cleared, REBOOT to apply"));
+        io.println(F("#CFG:OK stored settings cleared, defaults applied"));
         return true;
     }
     if (strcasecmp(line, "REBOOT") == 0) {

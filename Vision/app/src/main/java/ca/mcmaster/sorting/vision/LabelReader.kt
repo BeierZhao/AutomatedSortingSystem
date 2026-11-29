@@ -4,10 +4,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -48,45 +51,92 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
 
     @Volatile private var imageCapture: ImageCapture? = null
     private var provider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
+    private var torch = false
+
+    // Live view: bound only while the activity shows it (see setPreviewSurface).
+    private var preview: Preview? = null
+    private var previewSurface: Preview.SurfaceProvider? = null
+
+    /** 4:3, the same field of view as the captured frame. */
+    private val resolution = ResolutionSelector.Builder()
+        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+        .setResolutionStrategy(
+            ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
+        )
+        .build()
 
     /** Binds the camera. Call on the main thread. */
     fun start(torch: Boolean) {
+        this.torch = torch
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
                 val p = future.get()
-                provider = p
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                    .setResolutionSelector(
-                        ResolutionSelector.Builder()
-                            .setResolutionStrategy(
-                                ResolutionStrategy(
-                                    Size(1920, 1440),
-                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
-                                )
-                            )
-                            .build()
-                    )
+                    .setResolutionSelector(resolution)
                     .build()
                 p.unbindAll()
                 val cam = p.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, capture)
                 cam.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
                     state.error?.let { VisionState.log("camera error: code ${it.code}") }
                 }
-                if (torch && cam.cameraInfo.hasFlashUnit()) cam.cameraControl.enableTorch(true)
+                provider = p
+                camera = cam
                 imageCapture = capture
+                applyTorch()
                 VisionState.log("camera bound")
+                applyPreview()
             } catch (e: Exception) {
                 VisionState.log("camera bind failed: ${e.message}")
             }
         }, ContextCompat.getMainExecutor(context))
     }
 
+    /**
+     * Shows the live camera view on [surface], or removes it when null. The
+     * preview is unbound while nobody looks at it, so the service captures
+     * with ImageCapture alone in the background. Call on the main thread.
+     */
+    fun setPreviewSurface(surface: Preview.SurfaceProvider?) {
+        previewSurface = surface
+        applyPreview()
+    }
+
+    private fun applyPreview() {
+        val p = provider ?: return // applied once the camera is bound
+        val surface = previewSurface
+        if (surface == null) {
+            preview?.let { p.unbind(it) }
+            preview = null
+            return
+        }
+        val pv = preview ?: try {
+            Preview.Builder().setResolutionSelector(resolution).build().also {
+                p.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, it)
+                preview = it
+                applyTorch() // re-binding may reset the torch
+            }
+        } catch (e: Exception) {
+            VisionState.log("live view failed: ${e.message}")
+            return
+        }
+        pv.setSurfaceProvider(surface)
+    }
+
+    private fun applyTorch() {
+        val cam = camera ?: return
+        if (torch && cam.cameraInfo.hasFlashUnit()) cam.cameraControl.enableTorch(true)
+    }
+
     /** Releases the camera and recognizers. Call on the main thread. */
     fun stop() {
         imageCapture = null
+        preview = null
+        camera = null
         provider?.unbindAll()
+        provider = null
         textRecognizer.close()
         barcodeScanner.close()
         cameraExecutor.shutdown()
@@ -126,6 +176,7 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
             lines.forEach { details.append("  ").append(it.text).append("\n") }
             details.append("Barcodes:\n")
             barcodes.forEach { details.append("  ").append(it.rawValue).append("\n") }
+            if (barcodes.isEmpty()) details.append("  (none decoded)\n")
             VisionState.setLastRead(downscale(bitmap, 960), details.toString())
             return reading
         } catch (e: Exception) {

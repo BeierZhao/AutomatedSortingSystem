@@ -24,6 +24,13 @@ const char *const kNamespace = "armcfg";
 // The serial console takes lines of up to 127 characters, "SET STPATH " included.
 const size_t kMaxPathLength = 100;
 DeviceSettings g_active;
+SemaphoreHandle_t g_mutex = nullptr;
+settings::ApplyFn g_apply;
+
+struct Lock {
+    Lock() { xSemaphoreTake(g_mutex, portMAX_DELAY); }
+    ~Lock() { xSemaphoreGive(g_mutex); }
+};
 
 // A report path: starts with '/', printable ASCII, no spaces.
 const char *checkPath(const char *value) {
@@ -72,11 +79,26 @@ DeviceSettings read() {
 
 namespace settings {
 
-void load() { g_active = read(); }
+void load() {
+    if (!g_mutex) g_mutex = xSemaphoreCreateMutex();
+    const DeviceSettings s = read();
+    Lock lock;
+    g_active = s;
+}
 
-const DeviceSettings &active() { return g_active; }
+DeviceSettings active() {
+    Lock lock;
+    return g_active;
+}
 
-DeviceSettings stored() { return read(); }
+void onApply(ApplyFn fn) { g_apply = std::move(fn); }
+
+namespace {
+void reloadAndApply(const char *key) {
+    load();
+    if (g_apply) g_apply(key);
+}
+}  // namespace
 
 const char *set(const char *key, const char *value) {
     const size_t len = strlen(value);
@@ -119,6 +141,11 @@ const char *set(const char *key, const char *value) {
         error = "unknown key (use SSID, PASS, GWHOST, GWPORT, STPATH, ALPATH, SRPATH)";
     }
     prefs.end();
+    if (!error) {
+        char upper[8] = {};
+        for (size_t i = 0; i < sizeof(upper) - 1 && key[i]; i++) upper[i] = (char)toupper(key[i]);
+        reloadAndApply(upper);
+    }
     return error;
 }
 
@@ -127,6 +154,7 @@ void clear() {
     prefs.begin(kNamespace, false);
     prefs.clear();
     prefs.end();
+    reloadAndApply("ALL");
 }
 
 }  // namespace settings

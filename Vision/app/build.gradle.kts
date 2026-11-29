@@ -45,6 +45,7 @@ dependencies {
     implementation(libs.camera.core)
     implementation(libs.camera.camera2)
     implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
     // Bundled ML Kit models: work offline, no Play Services download on first use.
     implementation(libs.mlkit.text)
     implementation(libs.mlkit.barcode)

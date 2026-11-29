@@ -15,11 +15,14 @@
 #include "ControllerApi.h"
 #include "Settings.h"
 
-// Call after settings::load().
+// Call after settings::load(). The returned pointers stay valid until the
+// next call.
 inline NetworkConfig appNetworkConfig() {
+    static DeviceSettings s;
+    s = settings::active();
     NetworkConfig net;
-    net.ssid = settings::active().wifiSsid.c_str();
-    net.password = settings::active().wifiPassword.c_str();
+    net.ssid = s.wifiSsid.c_str();
+    net.password = s.wifiPassword.c_str();
     net.useStaticIp = NET_USE_STATIC_IP;
     net.ip = IPAddress(NET_STATIC_IP);
     net.gateway = IPAddress(NET_GATEWAY_IP);

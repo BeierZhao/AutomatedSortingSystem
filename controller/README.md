@@ -55,7 +55,7 @@ then add `%USERPROFILE%\.platformio\packages\toolchain-gccmingw32\bin` to the PA
 
 | What | Where |
 | --- | --- |
-| Wi-Fi name and password, gateway address | At run time with the serial panel (below), stored in the ESP32's flash. `include/NetConfig.h` holds the defaults used until something is stored |
+| Wi-Fi name and password, SCADA receiver address and report paths | At run time with the serial panel (below), stored in the ESP32's flash and applied at once. `include/NetConfig.h` holds the defaults used until something is stored |
 | Static IP, HTTP port, and the defaults above | `include/NetConfig.h`. Copy it from `include/NetConfig.example.h`. It is git-ignored |
 | Pins (servos, joystick, ultrasonic, conveyor ULN2003 IN1 to IN4 on GPIO 3, 46, 9, 10 (3 and 46 are strapping pins, see the comment there), KY-032 part sensor on GPIO 17, gripper servo on GPIO 18) | `include/BoardPins.h` |
 | Link lengths, joint limits, servo mapping, speeds, home pose | `lib/ArmKinematics/ArmConfig.h` |
@@ -147,7 +147,15 @@ The constants found this way are not copied into the firmware automatically: put
 
 ## Serial panel
 
-`tools/serial_hmi/` is a small browser panel (Chrome or Edge, Web Serial) based on the ArmTest GUI, without the 3D view. It shows the machine status, permit, TCP position, joint angles, obstacle distance, joystick input (raw and processed) and Wi-Fi state, offers permit, home, stop, XYZ and joint jog, and stores the Wi-Fi and gateway settings on the board.
+`tools/serial_hmi/` is a small browser panel (Chrome or Edge, Web Serial) based on the ArmTest GUI, without the 3D view. It has three columns:
+
+| Column | Cards |
+| --- | --- |
+| **Monitor** (read only) | Machine: mode, status, permit, motion, control, active alarms; sorting: part at dock, conveyor, sorted / manual counters, last part. Arm position: TCP and joint angles. Sensors: obstacle distance, joystick |
+| **Operate** (commands) | Run: permit on / off, Start AUTO, Stop. Jog: TCP XYZ, home, joint jog. Gripper (sorting): open / close / angle for commissioning |
+| **Configure** (stored in flash, applied at once) | Communication: Wi-Fi, SCADA receiver (host, port, report paths), vision phone and serial baud rate (sorting). Mechanics (sorting): gripper angles, joint soft limits, home pose, approach height, feed max |
+
+Below 1250 px the Configure column moves under the other two.
 
 ```
 python tools/serial_hmi/run_hmi.py          (or double-click run_hmi.bat)
@@ -160,7 +168,7 @@ Plug the board in through its UART USB port and close any other serial monitor f
 | --- | --- |
 | `INFO` | One line `#INFO:{json}` with the live state. The panel polls it twice a second |
 | `J <joint> <angle>` | Jog joint 1 to 4 to a physical angle |
-| `SET SSID\|PASS\|GWHOST\|GWPORT <value>` | Store a network setting. The value is the rest of the line |
+| `SET SSID\|PASS\|GWHOST\|GWPORT <value>` | Store a network setting and apply it at once (`src/common/NetApply.cpp`): the SCADA receiver switches over 0.3 s after the last change, Wi-Fi reconnects 1.5 s after the last change. The value is the rest of the line. Sorting: only in IDLE or STOP |
 | `SET STPATH\|ALPATH\|SRPATH <path>` | Store the path of the status (2.1), alarm (2.2) or sorting result (2.3) report on the SCADA receiver, for example `/system/webdev/SortingDemo/report_status`. Starts with `/`, at most 100 characters, no spaces. Without a path, the stored one is forgotten and the `NetConfig.h` default is used. `SRPATH` is used by the sorting build only |
 | `GRIP OPEN\|CLOSE\|OFF\|<angle>` | Sorting build only, IDLE only: open, close (engineering parameter angles), servo angle 90 to 180 (clamped), or switch the PWM off so the servo goes limp. Answers `#GR:OK` / `#GR:ERR`. `INFO` has a `gripper` object (state, angle, target, range, TCP Z offset) |
 | `START` | Sorting build only: IDLE -> AUTO, like `/controller/start`. Answers `#ST:OK` / `#ST:ERR` |
@@ -169,17 +177,18 @@ Plug the board in through its UART USB port and close any other serial monitor f
 | `PRM HOME <q1> <q2> <q3> <q4>` / `PRM HOME HERE` | Sorting: home pose in physical degrees, or the current pose |
 | `PRM APPROACH <mm>` / `PRM FEED <mm>` | Sorting: approach height (5 to 200) / feed max distance in AUTO (10 to 10000) |
 | `PRM VHOST\|VPORT\|VPATH\|VTIMEOUT <value>` | Sorting: vision phone host, port, path, timeout in ms (1000 to 60000) |
-| `PRM BAUD <rate>` | Sorting: serial baud rate, from the next boot (reconnect the panel at that rate) |
-| `PRM DEFAULT` | Sorting: forget every stored engineering parameter (defaults from the next boot) |
+| `PRM BAUD <rate>` | Sorting: serial baud rate, from the next boot (reconnect the panel at that rate). The only parameter that needs a reboot |
+| `PRM DEFAULT` | Sorting: forget every stored engineering parameter and apply the defaults at once (the baud rate after a reboot) |
+| `CV F\|B <mm>`, `CV STOP` | Sorting build only: jog the conveyor forward / backward 1 to 470 mm under the move-conveyor rules (IDLE only, nothing else running), or stop only the belt. Answers `#CV:OK` / `#CV:ERR`, then `#CV:DONE` (or `#CV:DONE aborted`) when the move ends. The panel's **Conveyor** card sends these |
 | `SRTEST` | Sorting build only: queue one sorting result report with fixed example values (part `10234`, `Repo3`) to check the receiver and the path in use |
-| `FACTORY` | Forget the stored settings, back to `NetConfig.h` |
-| `REBOOT` | Restart, which applies stored settings |
+| `FACTORY` | Forget the stored network settings and apply the `NetConfig.h` defaults at once |
+| `REBOOT` | Restart (needed only for `PRM BAUD`) |
 
 The Wi-Fi password is stored in the ESP32's flash unencrypted and is never printed back.
 
-The **SCADA endpoints** card sets the report paths, so the board can report to a different receiver (the Python gateway, an Ignition WebDev project, ...) without a rebuild. It shows the full URLs built from the gateway host and port of the Network card. **Default** forgets the stored paths. Like the other settings, they are used from the next boot. With the sorting build the card also has the **sorting result path** and a **Send test result** button (`SRTEST`). The test report is recorded by the receiver like a real part. Reports are retried until the receiver accepts them, so a wrong path holds up the later reports until the path is fixed and the board rebooted.
+The **SCADA receiver** section sets the host, port and report paths, so the board can report to a different receiver (an Ignition WebDev project, the HTTP panel, ...) without a rebuild or a reboot. It shows the full URLs. **Default paths** forgets the stored paths. After a change the queued reports go to the new receiver, and the current status and the active alarms are sent to it again. With the sorting build it also has the **result path** and a **Send test result** button (`SRTEST`); the test report is recorded by the receiver like a real part. Reports are retried until the receiver accepts them, so a wrong path holds up the later reports until the path is fixed.
 
-With the sorting build the panel also shows the mode, the sequence counters and the active alarms, has a **Start AUTO** button (`START`), and an **Engineering parameters** card (`PRM ...`). The baud rate next to **Connect serial** must match the board's (`PRM BAUD`, default 115200).
+Everything on the Configure column is applied at once except the serial baud rate (`PRM BAUD`), which needs **Reboot board**; the rate next to **Connect serial** must then match it (default 115200). Static IP and the HTTP port are compile-time (`NetConfig.h`).
 
 `python tools/serial_hmi/run_hmi.py --demo sorting` shows the panel as for the sorting build.
 
@@ -211,6 +220,26 @@ python tools/http_hmi/run_http_hmi.py --esp32 http://127.0.0.1:8081
 ```
 
 The forwarding endpoint only accepts `/controller/...` paths, but anyone on the network who can reach the port can use it to move the arm. Use it on the lab network only.
+
+## Operator HMI
+
+`tools/operator_hmi/` is the panel for the operator during production (sorting build). The serial and HTTP panels above are for commissioning. Like the HTTP panel, it is one Python script (standard library only) that serves the page, receives the `/scada/...` reports and calls the controller, so the controller's SCADA receiver must point at this PC (default port 8080, so only one of the gateway, the HTTP panel and this panel can run at a time). It takes the reports on the same paths as the controller's receiver settings: by default `/system/webdev/SortingDemo/report_status`, `/system/webdev/SortingDemo/report_alarm` and `/scada/report-sorting-result`; if the paths on the controller change, start it with the same `--status-path`, `--alarm-path` and `--result-path`. The Maintenance tab shows the paths in use.
+
+```
+python tools/operator_hmi/operator_hmi.py --esp32 http://192.168.1.50   (or double-click run_operator_hmi.bat)
+python tools/operator_hmi/operator_hmi.py --demo                        simulated controller, no board needed
+```
+
+| Tab | What the operator does there |
+| --- | --- |
+| **Operation** | Machine mode (STOP / READY / AUTO with the sequence step / MANUAL) with how long it has been in it, what to do next, **Reset** (permit = 1, with a confirmation because the arm moves home), **Start** (`/controller/start`, in READY only) and **STOP** (permit = 0, always available, also the Esc key). Active alarms in a banner across the top with what to do for each one. Shift counters (sorted, not sorted, unreadable labels, parts per hour, parts per repository), last part, recent parts, arm position and obstacle distance |
+| **Recipe** | Edits the position config (4.1): part dock, repositories `Repo1` to `Repo16`, destination -> repository. Checks the same rules as the firmware, keeps it on the HMI PC, imports / exports JSON, and downloads it to the controller (READY only) |
+| **Maintenance** | Conveyor jog (4.4, READY only), controller address, link details |
+| **History** | Event log (status, alarms, operator actions, refused commands, link) and every sorting result, with CSV download |
+
+The page is in English or Chinese (button at the top right). Commands are only enabled when the controller answers and the machine is in a mode that accepts them; anything the controller refuses is shown and logged. Arm and joint jogs, the gripper and the engineering parameters are deliberately left out.
+
+The controller has no endpoint to read its status, so the panel keeps the last status and active alarms in `data/state.json`. That copy stays right while the panel is closed: the controller cannot deliver its reports then, and it sends the current state again as soon as it can. Results go to `data/results.csv`, events to `data/events.log`, the recipe to `data/position_config.json` (`data_demo/` with `--demo`; both folders are git-ignored). Options: `--port`, `--status-path`, `--alarm-path`, `--result-path`, `--host`, `--data`, `--no-browser`, `--verbose`. Anyone who can reach the port can operate the machine; use it on the lab network only.
 
 ## Assumptions made where the specification and the guide are silent
 

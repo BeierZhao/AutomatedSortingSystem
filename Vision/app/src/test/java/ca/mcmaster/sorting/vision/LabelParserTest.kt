@@ -82,6 +82,33 @@ class LabelParserTest {
         assertEquals(LabelReading("info lost", "Hamilton", "Toronto", "none"), r)
     }
 
+    /** Layout of a real phone capture where the scanner rejected the barcode. */
+    private val photo = listOf(
+        TextBox("345678", 240, 698, 322, 716), // the neighbouring label above
+        TextBox("Origin: Oakville", 325, 795, 610, 832),
+        TextBox("Destination:", 245, 848, 438, 885),
+        TextBox("Part ID:", 320, 900, 440, 936),
+        TextBox("Hamilton", 474, 848, 618, 882),
+        TextBox("345678", 403, 1124, 497, 1144), // printed under this label's barcode
+    )
+
+    @Test fun printedNumberIsUsedWhenBarcodeIsUnreadable() {
+        assertEquals(LabelReading("success", "Oakville", "Hamilton", "345678"), parser.parse(photo, emptyList()))
+    }
+
+    @Test fun numberAboveThePartIdKeyIsNotUsed() {
+        assertEquals("none", parser.parse(photo.filter { it.top != 1124 }, emptyList()).partId)
+    }
+
+    @Test fun printedNumberFallbackCanBeDisabled() {
+        val strict = LabelParser(printedNumberFallback = false)
+        assertEquals(LabelReading("info lost", "Oakville", "Hamilton", "none"), strict.parse(photo, emptyList()))
+    }
+
+    @Test fun barcodeWinsOverPrintedNumber() {
+        assertEquals("111", parser.parse(photo, listOf(barcode("111"))).partId)
+    }
+
     @Test fun noPartIdAtAllIsFault() {
         val r = parser.parse(listOf(line("Origin: Hamilton", 0), line("Destination: Toronto", 1)), emptyList())
         assertEquals(LabelReading("info lost", "Hamilton", "Toronto", "fault"), r)

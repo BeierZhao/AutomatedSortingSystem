@@ -209,6 +209,26 @@ class DemoSerial {
                 g.state = t === g.closed ? 'closed' : t === g.open ? 'open' : 'custom';
                 reply(`#GR:OK ${t.toFixed(1)}`);
             }
+        } else if (/^CV(\s|$)/.test(up) && 'conveyor_moving' in s) {
+            const arg = up.slice(2).trim();
+            if (arg === 'STOP') {
+                clearTimeout(this._convTimer);
+                if (s.conveyor_moving) reply('#CV:DONE aborted');
+                s.conveyor_moving = false;
+                reply('#CV:OK stopped');
+                return Promise.resolve(true);
+            }
+            const m = arg.match(/^([FB])\s+(\d+)$/);
+            const mm = m ? +m[2] : 0;
+            if (!m || mm < 1 || mm > 470) { reply('#CV:ERR usage: CV F|B <1-470 mm> or CV STOP'); return Promise.resolve(true); }
+            if (s.mode !== 'idle' || s.conveyor_moving || s.moving) {
+                reply(`#CV:ERR rejected, needs IDLE and no command running (now ${s.mode})`);
+                return Promise.resolve(true);
+            }
+            s.conveyor_moving = true;
+            reply(`#CV:OK ${m[1] === 'F' ? 'forward' : 'backward'} ${mm} mm`);
+            // Roughly the real belt speed (about 100 mm per 4.5 s).
+            this._convTimer = setTimeout(() => { s.conveyor_moving = false; reply('#CV:DONE'); }, mm * 45);
         } else if (up === 'SRTEST' && s.app === 'sorting') {
             reply(`#SR:OK test sorting result queued for ${s.wifi.srpath}`);
         } else if (up.startsWith('PERMIT ')) {
@@ -263,8 +283,9 @@ class DemoSerial {
             if (key === 'STPATH') s.cfg.stpath = m[2] || '/scada/report-current-status';
             if (key === 'ALPATH') s.cfg.alpath = m[2] || '/scada/report-alarm';
             if (key === 'SRPATH') s.cfg.srpath = m[2] || '/scada/report-sorting-result';
-            s.cfg.pending = true;
-            reply(`#CFG:OK ${key} stored, REBOOT to apply`);
+            s.wifi.ssid = s.cfg.ssid; s.wifi.gwhost = s.cfg.gwhost; s.wifi.gwport = s.cfg.gwport;
+            s.wifi.stpath = s.cfg.stpath; s.wifi.alpath = s.cfg.alpath; s.wifi.srpath = s.cfg.srpath;
+            reply(`#CFG:OK ${key} stored and applied`);
         } else if (up === 'REBOOT') {
             s.wifi.ssid = s.cfg.ssid; s.wifi.gwhost = s.cfg.gwhost; s.wifi.gwport = s.cfg.gwport;
             s.wifi.stpath = s.cfg.stpath; s.wifi.alpath = s.cfg.alpath; s.wifi.srpath = s.cfg.srpath;

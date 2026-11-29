@@ -28,6 +28,10 @@ struct NetworkConfig {
 // and re-made after a drop, in the background.
 void wifiBegin(const NetworkConfig &net);
 
+// Drops the current connection and joins `ssid` (Wi-Fi settings changed at
+// run time). The static IP setup of wifiBegin() is kept.
+void wifiReconnect(const char *ssid, const char *password);
+
 class ControllerApi {
 public:
     // Fills the response of a read endpoint.

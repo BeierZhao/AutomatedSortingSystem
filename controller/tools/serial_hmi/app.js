@@ -63,18 +63,22 @@ function render() {
     const statusKind = { idle: 'success', stop: 'secondary', manual: 'warning' }[info.status] || 'info';
     // Sorting build: mode, sequence counters and latched alarms.
     const seq = info.sequence;
+    $('v-mode').textContent = (info.mode || info.status || '--').toUpperCase() + (info.recovering ? ' (recovering)' : '');
+    const alarms = seq ? [...seq.alarms] : [];
+    if (info.alarm) alarms.unshift('Obstacle detected');
+    $('v-alarms').textContent = alarms.length ? 'Alarm: ' + alarms.join(', ') : 'No active alarm.';
+    $('v-alarms').classList.toggle('active', alarms.length > 0);
     $('sequence-block').hidden = !seq;
     $('btn-start').hidden = !seq;
     if (seq) {
-        $('v-mode').textContent = (info.mode || '--').toUpperCase() + (info.recovering ? ' (recovering)' : '');
+        $('v-part').textContent = info.part_present ? 'Present' : 'None';
+        $('v-conv').textContent = info.conveyor_moving ? 'Running' : 'Stopped';
         $('v-sorted').textContent = `${seq.sorted} / ${seq.manual_parts}`;
         $('v-last-part').textContent = seq.last_part || '--';
-        const alarms = [...seq.alarms];
-        if (info.alarm) alarms.unshift('Obstacle detected');
-        $('v-alarms').textContent = alarms.length ? 'Active alarms: ' + alarms.join(', ') : 'No active alarm.';
-        $('v-alarms').style.color = alarms.length ? 'var(--accent-red)' : '';
         $('btn-start').disabled = !serial.isConnected || info.mode !== 'idle' || seq.busy;
         $('jog-hint').textContent = 'Serial moves and GRIP work in IDLE only (STOP: nothing moves). They are refused while a command is running.';
+    } else {
+        $('run-hint').textContent = 'Permit ON: STOP -> IDLE. Permit OFF or the obstacle alarm: STOP.';
     }
     setBadge($('badge-status'), info.status, statusKind);
     $('v-permit').textContent = info.permit ? 'ON' : 'OFF';
@@ -139,6 +143,16 @@ function render() {
         if (document.activeElement !== slider) slider.value = g.target;
     }
 
+    // The conveyor exists only in the sorting build.
+    const hasConv = 'conveyor_moving' in info;
+    $('conveyor-card').hidden = !hasConv;
+    if (hasConv) {
+        setBadge($('badge-conv'), info.conveyor_moving ? 'running' : 'stopped', info.conveyor_moving ? 'warning' : 'secondary');
+        const jogOk = serial.isConnected && info.mode === 'idle' && !info.conveyor_moving && !info.moving;
+        $('btn-conv-fwd').disabled = !jogOk;
+        $('btn-conv-back').disabled = !jogOk;
+    }
+
     const w = info.wifi;
     setBadge($('badge-wifi'), w.connected ? 'Wi-Fi connected' : 'Wi-Fi not connected', w.connected ? 'success' : 'danger');
     $('v-ssid').textContent = w.ssid || '--';
@@ -149,23 +163,18 @@ function render() {
     // Engineering parameters exist only in the sorting build.
     const prm = info.params;
     $('params-card').hidden = !prm;
+    $('vision-block').hidden = !prm;
     if (prm) {
         $('badge-prm-baud').hidden = prm.baud === prm.baud_active;
         if (!prmDirty) fillParams();
     }
 
-    $('badge-pending').hidden = !info.cfg.pending;
     if (!cfgDirty) fillConfig();
 
-    // Firmware without endpoint settings sends no paths.
-    const hasPaths = typeof info.cfg.stpath === 'string';
     // The sorting result report (2.3) exists only in the sorting build.
     const hasResult = hasResultPath();
     $('ep-result-block').hidden = !hasResult;
     $('btn-ep-test').hidden = !hasResult;
-    $('badge-ep-pending').hidden = !hasPaths ||
-        (info.cfg.stpath === w.stpath && info.cfg.alpath === w.alpath &&
-         (!hasResult || info.cfg.srpath === w.srpath));
     if (!epDirty) fillEndpoints();
     updateUrlPreview();
 }
@@ -175,14 +184,16 @@ function hasResultPath() {
 }
 
 function fillEndpoints() {
-    if (!info || typeof info.cfg.stpath !== 'string') return;
+    if (!info) return;
+    $('cfg-gwhost').value = info.cfg.gwhost;
+    $('cfg-gwport').value = info.cfg.gwport;
+    if (typeof info.cfg.stpath !== 'string') return;
     $('ep-status').value = info.cfg.stpath;
     $('ep-alarm').value = info.cfg.alpath;
     if (hasResultPath()) $('ep-result').value = info.cfg.srpath;
 }
 
-// Full URLs the reports would go to, with the host and port being edited
-// (or stored) in the Network card.
+// Full URLs the reports would go to, with the host and port being edited.
 function updateUrlPreview() {
     const host = $('cfg-gwhost').value.trim() || (info ? info.cfg.gwhost : '');
     const port = $('cfg-gwport').value || (info ? info.cfg.gwport : '');
@@ -222,8 +233,6 @@ function fillParams() {
 function fillConfig() {
     if (!info) return;
     $('cfg-ssid').value = info.cfg.ssid;
-    $('cfg-gwhost').value = info.cfg.gwhost;
-    $('cfg-gwport').value = info.cfg.gwport;
     $('cfg-pass').value = '';
     $('cfg-pass').placeholder = info.cfg.pass_set ? 'stored, leave blank to keep' : 'none stored (open network)';
 }
@@ -273,7 +282,7 @@ serial.onLine = (line) => {
     let kind = 'rx';
     if (line.includes('[Nano OK]') || line.startsWith('#CFG:OK') || line.startsWith('#J:OK') ||
         line.startsWith('#SR:OK') || line.startsWith('#GR:OK') || line.startsWith('#PRM:OK') ||
-        line.startsWith('#ST:OK')) kind = 'success';
+        line.startsWith('#ST:OK') || line.startsWith('#CV:OK') || line === '#CV:DONE') kind = 'success';
     if (line.includes('IK FAIL') || line.includes('ERR') || line.includes('ERROR') ||
         line.includes('Unknown command') || line.includes('Format error')) kind = 'error';
     log(line, kind);
@@ -374,6 +383,25 @@ $('in-grip').addEventListener('keydown', (e) => { if (e.key === 'Enter') gripTo(
 // Sent on release only, so dragging does not flood the serial line.
 $('rng-grip').addEventListener('change', () => gripTo(parseFloat($('rng-grip').value)));
 
+// ---------------- Conveyor ----------------
+
+const CONV_MAX_MM = 470;  // sorting::kConveyorMaxDistanceMm
+
+function convJog(dir) {
+    const custom = $('in-conv').value.trim();
+    const mm = custom ? parseInt(custom, 10) : parseInt($('sel-conv-step').value, 10);
+    if (!(mm >= 1 && mm <= CONV_MAX_MM)) {
+        log(`Conveyor distance must be 1 to ${CONV_MAX_MM} mm.`, 'error');
+        return;
+    }
+    send(`CV ${dir} ${mm}`);
+}
+
+$('btn-conv-fwd').addEventListener('click', () => convJog('F'));
+$('btn-conv-back').addEventListener('click', () => convJog('B'));
+$('btn-conv-stop').addEventListener('click', () => send('CV STOP'));
+$('in-conv').addEventListener('keydown', (e) => { if (e.key === 'Enter') convJog('F'); });
+
 // ---------------- Engineering parameters ----------------
 
 JOINT_NAMES.forEach((name, i) => {
@@ -431,12 +459,12 @@ $('btn-prm-baud').addEventListener('click', () => {
 });
 $('btn-prm-reload').addEventListener('click', () => { prmDirty = false; fillParams(); });
 $('btn-prm-default').addEventListener('click', () => {
-    if (confirm('Forget every stored engineering parameter? The firmware defaults are used after Reboot.')) savePrm('PRM DEFAULT');
+    if (confirm('Forget every stored engineering parameter (mechanics, vision, baud) and apply the firmware defaults now?')) savePrm('PRM DEFAULT');
 });
 
 // ---------------- Configuration ----------------
 
-['cfg-ssid', 'cfg-pass', 'cfg-gwhost', 'cfg-gwport'].forEach((id) => {
+['cfg-ssid', 'cfg-pass'].forEach((id) => {
     $(id).addEventListener('input', () => { cfgDirty = true; });
 });
 
@@ -455,20 +483,14 @@ $('btn-reload-cfg').addEventListener('click', () => {
 $('btn-save').addEventListener('click', async () => {
     const ssid = $('cfg-ssid').value.trim();
     const pass = $('cfg-pass').value;
-    const host = $('cfg-gwhost').value.trim();
-    const port = parseInt($('cfg-gwport').value, 10);
     const hint = $('cfg-hint');
 
     if (!ssid) { hint.textContent = 'Enter the Wi-Fi name.'; return; }
     if (pass && (pass.length < 8 || pass.length > 63)) { hint.textContent = 'The Wi-Fi password must be 8 to 63 characters.'; return; }
-    if (!host) { hint.textContent = 'Enter the gateway host (IP address of the Ignition PC).'; return; }
-    if (!(port >= 1 && port <= 65535)) { hint.textContent = 'The gateway port must be 1 to 65535.'; return; }
 
     await send(`SET SSID ${ssid}`);
     if (pass) await send(`SET PASS ${pass}`);
-    await send(`SET GWHOST ${host}`);
-    await send(`SET GWPORT ${port}`);
-    hint.textContent = 'Saved on the board. Press Reboot to connect with the new settings.';
+    hint.textContent = 'Saved. The board reconnects to the new network now.';
     cfgDirty = false;
 });
 
@@ -477,7 +499,9 @@ $('btn-save').addEventListener('click', async () => {
 ['ep-status', 'ep-alarm', 'ep-result'].forEach((id) => {
     $(id).addEventListener('input', () => { epDirty = true; updateUrlPreview(); });
 });
-['cfg-gwhost', 'cfg-gwport'].forEach((id) => $(id).addEventListener('input', updateUrlPreview));
+['cfg-gwhost', 'cfg-gwport'].forEach((id) => {
+    $(id).addEventListener('input', () => { epDirty = true; updateUrlPreview(); });
+});
 
 function endpointsSupported() {
     if (info && typeof info.cfg.stpath === 'string') return true;
@@ -493,6 +517,10 @@ $('btn-ep-reload').addEventListener('click', () => {
 
 $('btn-ep-save').addEventListener('click', async () => {
     if (!endpointsSupported()) return;
+    const host = $('cfg-gwhost').value.trim();
+    const port = parseInt($('cfg-gwport').value, 10);
+    if (!host) { $('ep-hint').textContent = 'Enter the receiver host (IP address of the Ignition PC).'; return; }
+    if (!(port >= 1 && port <= 65535)) { $('ep-hint').textContent = 'The receiver port must be 1 to 65535.'; return; }
     const status = $('ep-status').value.trim();
     const alarm = $('ep-alarm').value.trim();
     const withResult = hasResultPath();
@@ -501,10 +529,12 @@ $('btn-ep-save').addEventListener('click', async () => {
         (withResult ? checkPath(result, 'The sorting result path') : null);
     if (error) { $('ep-hint').textContent = error; return; }
 
+    await send(`SET GWHOST ${host}`);
+    await send(`SET GWPORT ${port}`);
     await send(`SET STPATH ${status}`);
     await send(`SET ALPATH ${alarm}`);
     if (withResult) await send(`SET SRPATH ${result}`);
-    $('ep-hint').textContent = 'Saved on the board. Press Reboot (Network card) to use the new paths.';
+    $('ep-hint').textContent = 'Saved. Reports go to the new receiver now.';
     epDirty = false;
 });
 
@@ -515,7 +545,7 @@ $('btn-ep-default').addEventListener('click', async () => {
     await send('SET STPATH');
     await send('SET ALPATH');
     if (hasResultPath()) await send('SET SRPATH');
-    $('ep-hint').textContent = 'Stored paths cleared. The firmware defaults are used from the next boot.';
+    $('ep-hint').textContent = 'Stored paths cleared. The firmware defaults are in use now.';
     epDirty = false;
 });
 

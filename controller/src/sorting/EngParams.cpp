@@ -80,7 +80,10 @@ void load(const ArmConfig &defaults) {
 
     Lock lock;
     g_current = e;
-    g_activeBaud = e.baud;
+    // The baud rate of this boot; a later load() (PRM DEFAULT) keeps it.
+    static bool first = true;
+    if (first) g_activeBaud = e.baud;
+    first = false;
 }
 
 EngParams current() {

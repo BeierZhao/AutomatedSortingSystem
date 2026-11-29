@@ -19,6 +19,7 @@
 #include "EngParams.h"
 #include "Gripper.h"
 #include "HmiCommands.h"
+#include "NetApply.h"
 #include "Joystick.h"
 #include "ObstacleMonitor.h"
 #include "PartSensor.h"
@@ -153,6 +154,38 @@ static void handleGripCommand(const char *args, Stream &io) {
         }
     }
     io.printf("#GR:OK %.1f\n", gripper.target());
+}
+
+// CV F|B <mm>: jog the belt forward / backward, same rules as 4.4 move
+// conveyor (IDLE only, nothing else running). CV STOP: stop the belt only.
+static void handleConveyorCommand(const char *args, Stream &io) {
+    while (*args == ' ') args++;
+    if (strcasecmp(args, "STOP") == 0) {
+        conveyor.stop();
+        io.println(F("#CV:OK stopped"));
+        return;
+    }
+    const char dir = toupper((unsigned char)*args);
+    char *end = nullptr;
+    const long mm = (dir == 'F' || dir == 'B') ? strtol(args + 1, &end, 10) : 0;
+    if ((dir != 'F' && dir != 'B') || end == args + 1 || mm < 1 ||
+        mm > sorting::kConveyorMaxDistanceMm) {
+        io.printf("#CV:ERR usage: CV F|B <1-%ld mm> or CV STOP\n",
+                  (long)sorting::kConveyorMaxDistanceMm);
+        return;
+    }
+    const bool forward = dir == 'F';
+    const OpResult r = machine.startAux([&]() {
+        return conveyor.start(forward, (uint32_t)mm, [](bool completed) {
+            Serial.println(completed ? F("#CV:DONE") : F("#CV:DONE aborted"));
+        });
+    });
+    if (r == OpResult::kPending) {
+        io.printf("#CV:OK %s %ld mm\n", forward ? "forward" : "backward", mm);
+    } else {
+        io.printf("#CV:ERR rejected, needs IDLE and no command running (now %s)\n",
+                  machineModeText(machine.mode()));
+    }
 }
 
 // Splits `args` into up to `max` numbers. Returns how many were read.
@@ -299,7 +332,19 @@ static void handlePrmCommand(char *args, Stream &io) {
         io.printf("#PRM:OK BAUD %ld stored, REBOOT to apply (reconnect at %ld)\n", baud, baud);
     } else if (strcasecmp(key, "DEFAULT") == 0) {
         eng::clear();
-        io.println(F("#PRM:OK engineering parameters cleared, REBOOT to apply"));
+        ArmConfig d = defaultArmConfig();
+        d.tool = gripperTool();
+        eng::load(d);
+        const EngParams e = eng::current();
+        gripper.setOpenClosed(e.gripOpenDeg, e.gripClosedDeg);
+        const char *err = machine.setArmParams(e.limMin, e.limMax, e.home);
+        if (err) {
+            io.printf("#PRM:ERR defaults stored, but arm limits / home not applied: %s\n", err);
+            return;
+        }
+        const bool baudPending = e.baud != eng::activeBaud();
+        io.printf("#PRM:OK engineering parameters back to defaults and applied%s\n",
+                  baudPending ? " (baud rate after REBOOT)" : "");
     } else {
         io.println(F("#PRM:ERR keys: GRIP, LIMIT, HOME, APPROACH, FEED, VHOST, VPORT, VPATH, "
                      "VTIMEOUT, BAUD, DEFAULT"));
@@ -328,6 +373,10 @@ static bool handleSortingCommand(char *line, Stream &io) {
     }
     if (strncasecmp(line, "PRM", 3) == 0 && (line[3] == ' ' || line[3] == '\0')) {
         handlePrmCommand(line + 3, io);
+        return true;
+    }
+    if (strncasecmp(line, "CV", 2) == 0 && (line[2] == ' ' || line[2] == '\0')) {
+        handleConveyorCommand(line + 2, io);
         return true;
     }
     if (strcasecmp(line, "START") == 0) {
@@ -460,9 +509,10 @@ void setup() {
     machine.attachAux(&conveyor);
 
     wifiBegin(appNetworkConfig());
-    const DeviceSettings &net = settings::active();
+    const DeviceSettings net = settings::active();
     scada.begin(net.scadaHost.c_str(), net.scadaPort, net.scadaStatusPath.c_str(),
                 net.scadaAlarmPath.c_str(), net.scadaResultPath.c_str());
+    netapply::begin(scada);  // SET ... applies at once
 
     Sequencer::Deps deps;
     deps.machine = &machine;
@@ -520,6 +570,8 @@ void setup() {
     Serial.println(F("START           : IDLE -> AUTO (same as /controller/start)"));
     Serial.println(F("GRIP OPEN|CLOSE : Open / close the gripper (IDLE only)"));
     Serial.println(F("GRIP <angle>    : Gripper servo angle 90 ~ 180, GRIP OFF = servo limp"));
+    Serial.println(F("CV F|B <mm>     : Jog the conveyor forward / backward (IDLE only)"));
+    Serial.println(F("CV STOP         : Stop the conveyor"));
     Serial.println(F("PRM <key> ...   : Engineering parameters (IDLE or STOP), PRM alone = keys"));
     Serial.println(F("SRTEST          : Send a test sorting result report (2.3)"));
 }

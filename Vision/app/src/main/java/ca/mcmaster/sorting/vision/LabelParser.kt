@@ -71,6 +71,12 @@ class LabelParser(
     knownCities: List<String> = DEFAULT_CITIES,
     /** Replace a near-miss OCR result with the closest known city name. */
     private val snapToKnownCities: Boolean = true,
+    /**
+     * If no barcode decodes, take the part ID from the number printed under
+     * it (OCR). Barcodes without a blank margin next to the label border are
+     * often rejected by the scanner even when they are sharp.
+     */
+    private val printedNumberFallback: Boolean = true,
 ) {
     private val cities = knownCities.map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -80,7 +86,8 @@ class LabelParser(
 
         val origin = readCityField(Key.ORIGIN, keyed, lines, keyLines)
         val destination = readCityField(Key.DESTINATION, keyed, lines, keyLines)
-        val partId = readPartId(keyed.any { it.second?.first == Key.PART_ID }, barcodes)
+        val partIdKey = keyed.filter { it.second?.first == Key.PART_ID }.maxByOrNull { it.first.height }?.first
+        val partId = readPartId(partIdKey, lines, barcodes)
 
         val fields = listOf(origin, destination, partId)
         val found = fields.count { it != LabelReading.FAULT }
@@ -142,14 +149,29 @@ class LabelParser(
 
     // ---- Part ID ------------------------------------------------------------
 
-    private fun readPartId(keyFound: Boolean, barcodes: List<BarcodeBox>): String {
+    private fun readPartId(key: TextBox?, lines: List<TextBox>, barcodes: List<BarcodeBox>): String {
         val code = barcodes.maxByOrNull { it.area }
         if (code != null) {
             parseInt32(code.rawValue)?.let { return it }
             return LabelReading.NONE // label present, but its content is not a part ID
         }
-        return if (keyFound) LabelReading.NONE else LabelReading.FAULT
+        if (key == null) return LabelReading.FAULT
+        if (printedNumberFallback) printedNumberBelow(key, lines)?.let { return it }
+        return LabelReading.NONE
     }
+
+    /**
+     * The human-readable number printed under the barcode: the nearest
+     * all-digit OCR line below the "Part ID" key. Lines above the key (for
+     * example a neighbouring label's number) are never taken.
+     */
+    private fun printedNumberBelow(key: TextBox, lines: List<TextBox>): String? = lines
+        .filter { it.top >= key.bottom - key.height / 2 }
+        .filter { it.top - key.bottom <= key.height * MAX_NUMBER_DROP_IN_LINE_HEIGHTS }
+        .filter { kotlin.math.abs(it.centerX - key.centerX) <= key.height * MAX_NUMBER_SHIFT_IN_LINE_HEIGHTS }
+        .mapNotNull { line -> parseInt32(line.text.replace(" ", ""))?.let { line to it } }
+        .minByOrNull { it.first.top }
+        ?.second
 
     private fun parseInt32(raw: String?): String? {
         val s = raw?.trim() ?: return null
@@ -204,6 +226,12 @@ class LabelParser(
 
         /** How far right of the key a value cell may start, in key line heights. */
         private const val MAX_VALUE_GAP_IN_LINE_HEIGHTS = 10
+
+        /** How far below the "Part ID" key the printed number may be (barcode in between). */
+        private const val MAX_NUMBER_DROP_IN_LINE_HEIGHTS = 15
+
+        /** How far left/right of the "Part ID" key the printed number may be centred. */
+        private const val MAX_NUMBER_SHIFT_IN_LINE_HEIGHTS = 10
 
         fun levenshtein(a: String, b: String): Int {
             var prev = IntArray(b.length + 1) { it }

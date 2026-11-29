@@ -59,6 +59,11 @@ void wifiBegin(const NetworkConfig &net) {
     WiFi.begin(net.ssid, net.password);
 }
 
+void wifiReconnect(const char *ssid, const char *password) {
+    WiFi.disconnect(false, false);
+    WiFi.begin(ssid, password);
+}
+
 // Registers POST `path`. The handler runs once the whole body has arrived
 // and has parsed as a JSON object. An empty body counts as {}.
 void ControllerApi::post(const char *path, JsonHandler handler) {

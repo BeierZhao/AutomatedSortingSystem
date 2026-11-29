@@ -36,7 +36,7 @@ struct EngParams {
 namespace eng {
 
 // Reads the stored values over the defaults. `defaults` gives the arm part
-// (limits, home). Call once at the start of setup().
+// (limits, home). Call at the start of setup(), and again after clear().
 void load(const arm::ArmConfig &defaults);
 
 // The values in use now (a copy).
@@ -58,7 +58,8 @@ void storeVisionPath(const String &path);
 void storeVisionTimeout(uint32_t ms);
 void storeBaud(uint32_t baud);
 
-// Forgets every stored engineering parameter (defaults from the next boot).
+// Forgets every stored engineering parameter. Call load() again to make
+// current() the defaults; the caller applies them to the hardware.
 void clear();
 
 }  // namespace eng

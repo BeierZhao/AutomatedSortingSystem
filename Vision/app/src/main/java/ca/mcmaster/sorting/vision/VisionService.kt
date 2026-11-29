@@ -14,6 +14,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -40,6 +42,8 @@ class VisionService : LifecycleService() {
 
         val r = LabelReader(this, this).also { it.start(settings.torch) }
         reader = r
+        // Show the live view whenever the activity is on screen (runs on the main thread).
+        lifecycleScope.launch { VisionState.previewSurface.collect { r.setPreviewSurface(it) } }
         val port = settings.port
         try {
             server = VisionHttpServer(port) { r.read(settings.parser(), settings.readTimeoutMs) }

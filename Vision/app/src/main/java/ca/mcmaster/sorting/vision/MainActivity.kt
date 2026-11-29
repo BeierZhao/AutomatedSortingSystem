@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnLayout
+import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -45,6 +47,11 @@ class MainActivity : AppCompatActivity() {
         settings = VisionSettings(this)
         loadSettings()
 
+        // Portrait 3:4, matching the 4:3 sensor frame that is captured.
+        binding.preview.doOnLayout { view ->
+            view.updateLayoutParams { height = view.width * 4 / 3 }
+        }
+
         binding.startStop.setOnClickListener {
             if (VisionState.serverUrl.value == null) startService() else VisionService.stop(this)
         }
@@ -74,6 +81,17 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null && hasCameraPermission()) VisionService.start(this)
     }
 
+    // The camera belongs to the service; the live view is attached only while visible.
+    override fun onStart() {
+        super.onStart()
+        VisionState.setPreviewSurface(binding.preview.surfaceProvider)
+    }
+
+    override fun onStop() {
+        VisionState.setPreviewSurface(null)
+        super.onStop()
+    }
+
     private fun hasCameraPermission() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
@@ -88,6 +106,7 @@ class MainActivity : AppCompatActivity() {
         binding.timeout.setText(settings.readTimeoutMs.toString())
         binding.cities.setText(settings.knownCities.joinToString(", "))
         binding.snap.isChecked = settings.snapToKnownCities
+        binding.numberFallback.isChecked = settings.printedNumberFallback
         binding.torch.isChecked = settings.torch
     }
 
@@ -102,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         settings.readTimeoutMs = timeout
         settings.knownCities = binding.cities.text.toString().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         settings.snapToKnownCities = binding.snap.isChecked
+        settings.printedNumberFallback = binding.numberFallback.isChecked
         settings.torch = binding.torch.isChecked
         loadSettings()
         // Port and torch are applied when the service starts, so restart it.

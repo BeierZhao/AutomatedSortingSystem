@@ -10,6 +10,7 @@
 #include "ControllerApi.h"
 #include "HmiCommands.h"
 #include "Joystick.h"
+#include "NetApply.h"
 #include "ObstacleMonitor.h"
 #include "SafetyIoConfig.h"
 #include "ScadaClient.h"
@@ -66,9 +67,10 @@ void setup() {
     });
 
     wifiBegin(appNetworkConfig());
-    const DeviceSettings &net = settings::active();
+    const DeviceSettings net = settings::active();
     scada.begin(net.scadaHost.c_str(), net.scadaPort, net.scadaStatusPath.c_str(),
                 net.scadaAlarmPath.c_str());
+    netapply::begin(scada);  // SET ... applies at once
     machine.onStatus([](const char *status) { scada.reportStatus(status); });
     scada.reportStatus(machine.status());  // "stop" after boot
 

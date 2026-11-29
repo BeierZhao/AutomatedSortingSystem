@@ -19,13 +19,34 @@ struct Lock {
 
 void ScadaClient::begin(const char *host, uint16_t port, const char *statusPath,
                         const char *alarmPath, const char *resultPath) {
+    mutex_ = xSemaphoreCreateMutex();
     host_ = host;
     port_ = port;
     statusPath_ = statusPath;
     alarmPath_ = alarmPath;
-    resultPath_ = resultPath;
-    mutex_ = xSemaphoreCreateMutex();
+    resultPath_ = resultPath ? resultPath : "";
     xTaskCreatePinnedToCore(taskEntry, "scada", 8192, this, 2, &task_, 0);
+}
+
+void ScadaClient::setEndpoint(const char *host, uint16_t port, const char *statusPath,
+                              const char *alarmPath, const char *resultPath) {
+    if (!resultPath) resultPath = "";
+    {
+        Lock lock(mutex_);
+        const bool changed = host_ != host || port_ != port || statusPath_ != statusPath ||
+                             alarmPath_ != alarmPath || resultPath_ != resultPath;
+        if (!changed) return;
+        host_ = host;
+        port_ = port;
+        statusPath_ = statusPath;
+        alarmPath_ = alarmPath;
+        resultPath_ = resultPath;
+        // A new receiver knows nothing yet: send it the current state.
+        if (currentStatus_.length()) enqueueLocked(Kind::kStatus, currentStatus_, false);
+        for (const String &alarm : activeAlarms_) enqueueLocked(Kind::kAlarm, alarm, true);
+    }
+    Serial.printf("[%lu] SCADA receiver now http://%s:%u\n", millis(), host, port);
+    wake();
 }
 
 void ScadaClient::enqueueLocked(Kind kind, const String &text, bool active) {
@@ -86,19 +107,24 @@ void ScadaClient::reportSortingResult(const SortingResult &result) {
 }
 
 bool ScadaClient::send(const Event &e) {
-    const char *path;
-    String body;
+    String host, path, body;
+    uint16_t port;
+    {
+        Lock lock(mutex_);
+        host = host_;
+        port = port_;
+        path = e.kind == Kind::kResult  ? resultPath_
+               : e.kind == Kind::kAlarm ? alarmPath_
+                                        : statusPath_;
+    }
     if (e.kind == Kind::kResult) {
-        path = resultPath_;
         body = e.text;
     } else {
         JsonDocument doc;
         if (e.kind == Kind::kAlarm) {
-            path = alarmPath_;
             doc["alarm_message"] = e.text;
             doc["alarm_status"] = e.active;
         } else {
-            path = statusPath_;
             doc["status"] = e.text;
         }
         serializeJson(doc, body);
@@ -107,12 +133,12 @@ bool ScadaClient::send(const Event &e) {
     HTTPClient http;
     http.setConnectTimeout(kConnectTimeoutMs);
     http.setTimeout(kResponseTimeoutMs);
-    if (!http.begin(host_, port_, path)) return false;
+    if (!http.begin(host, port, path)) return false;
     http.addHeader("Content-Type", "application/json");
     const int code = http.POST(body);
     http.end();
 
-    Serial.printf("[%lu] SCADA -> %s %s : %d\n", millis(), path, body.c_str(), code);
+    Serial.printf("[%lu] SCADA -> %s %s : %d\n", millis(), path.c_str(), body.c_str(), code);
     return code >= 200 && code < 300;
 }
 
@@ -140,7 +166,8 @@ void ScadaClient::taskLoop() {
         const bool ok = WiFi.status() == WL_CONNECTED && send(head);
         if (!ok) {
             wasOffline = true;
-            vTaskDelay(pdMS_TO_TICKS(backoffMs));
+            // A wake() (new report, new receiver) cuts the wait short.
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(backoffMs));
             backoffMs = min(backoffMs * 2, kBackoffMaxMs);
             continue;
         }

@@ -20,6 +20,10 @@ class VisionSettings(context: Context) {
         get() = prefs.getBoolean(KEY_SNAP, true)
         set(v) = prefs.edit().putBoolean(KEY_SNAP, v).apply()
 
+    var printedNumberFallback: Boolean
+        get() = prefs.getBoolean(KEY_NUMBER_FALLBACK, true)
+        set(v) = prefs.edit().putBoolean(KEY_NUMBER_FALLBACK, v).apply()
+
     var torch: Boolean
         get() = prefs.getBoolean(KEY_TORCH, false)
         set(v) = prefs.edit().putBoolean(KEY_TORCH, v).apply()
@@ -29,7 +33,7 @@ class VisionSettings(context: Context) {
         get() = prefs.getLong(KEY_TIMEOUT, DEFAULT_TIMEOUT_MS)
         set(v) = prefs.edit().putLong(KEY_TIMEOUT, v).apply()
 
-    fun parser() = LabelParser(knownCities, snapToKnownCities)
+    fun parser() = LabelParser(knownCities, snapToKnownCities, printedNumberFallback)
 
     companion object {
         const val DEFAULT_PORT = 8080
@@ -38,6 +42,7 @@ class VisionSettings(context: Context) {
         private const val KEY_CITIES = "cities"
         private const val KEY_SNAP = "snap"
         private const val KEY_TORCH = "torch"
+        private const val KEY_NUMBER_FALLBACK = "number_fallback"
         private const val KEY_TIMEOUT = "timeout_ms"
     }
 }

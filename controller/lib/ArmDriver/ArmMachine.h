@@ -152,6 +152,9 @@ public:
     // Applied at once. Return nullptr or an error text.
     const char *setJointLimits(int joint, float physMin, float physMax);
     const char *setHome(const arm::JointAngles &home);
+    // All limits and the home pose together (restoring defaults).
+    const char *setArmParams(const float physMin[arm::kJointCount],
+                             const float physMax[arm::kJointCount], const arm::JointAngles &home);
 
     // ---- Local inputs ----
     // Joystick: switches manual mode on and off.

@@ -265,24 +265,46 @@ bool ArmMachine::manualTcpBlocked() {
 
 // ---------------- Engineering parameters ----------------
 
-const char *ArmMachine::setJointLimits(int joint, float physMin, float physMax) {
+namespace {
+// Sets one joint's limits in `c`. The limits must map to servo commands of
+// 0 to 180.
+const char *applyLimits(ArmConfig &c, int joint, float physMin, float physMax) {
     if (joint < 0 || joint >= kJointCount) return "joint must be 1 to 4";
     if (!(physMin < physMax)) return "min must be below max";
-    Lock lock(mutex_);
-    ArmConfig c = cfg_;
-    JointConfig &jc = c.joint[joint];
-    // The limits must map to servo commands of 0 to 180.
     const float s1 = physToServo(c, joint, physMin);
     const float s2 = physToServo(c, joint, physMax);
     const float sLo = fminf(s1, s2), sHi = fmaxf(s1, s2);
     if (sLo < 0.0f || sHi > 180.0f) return "limits map outside servo 0 to 180";
+    JointConfig &jc = c.joint[joint];
     jc.physMin = physMin;
     jc.physMax = physMax;
     jc.servoMin = sLo;
     jc.servoMax = sHi;
+    return nullptr;
+}
+}  // namespace
+
+const char *ArmMachine::setJointLimits(int joint, float physMin, float physMax) {
+    Lock lock(mutex_);
+    ArmConfig c = cfg_;
+    if (const char *err = applyLimits(c, joint, physMin, physMax)) return err;
     if (c.home.q[joint] < physMin || c.home.q[joint] > physMax) {
         return "home is outside the new limits, change HOME first";
     }
+    cfg_ = c;
+    driver_.updateLimitsAndHome(cfg_);
+    return nullptr;
+}
+
+const char *ArmMachine::setArmParams(const float physMin[kJointCount],
+                                     const float physMax[kJointCount], const JointAngles &home) {
+    Lock lock(mutex_);
+    ArmConfig c = cfg_;
+    for (int j = 0; j < kJointCount; j++) {
+        if (const char *err = applyLimits(c, j, physMin[j], physMax[j])) return err;
+    }
+    if (checkJoints(c, home) != kIkOk) return "home is outside the joint limits";
+    c.home = home;
     cfg_ = c;
     driver_.updateLimitsAndHome(cfg_);
     return nullptr;

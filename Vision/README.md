@@ -67,10 +67,20 @@ Part ID:                   <- blank text cell
   controller's position config. Edit the known-city list in the app to match
   the config, or turn snapping off to return the raw OCR text. Unknown cities
   are returned as read.
-- **Part ID**: comes from the barcode only (1D formats: Code 128/39/93,
-  Codabar, ITF, EAN, UPC). The largest barcode in view is used. If its
-  content is not an int32, or there is a `Part ID` key but no barcode, the
-  result is `"none"`. No barcode and no key gives `"fault"`.
+- **Part ID**: comes from the barcode (1D formats: Code 128/39/93, Codabar,
+  ITF, EAN, UPC). The largest barcode in view is used. If its content is not
+  an int32, the result is `"none"`.
+  If no barcode decodes and the *printed number fallback* setting is on
+  (default), the part ID is taken from the all-digit OCR line nearest below
+  the `Part ID` key, i.e. the number printed under the barcode. Otherwise a
+  `Part ID` key without a barcode gives `"none"`. No barcode and no key gives
+  `"fault"`.
+
+  **Label printing note:** the reference labels are valid Code 128-C, but the
+  bars start about one bar width from the box border. Scanners need a blank
+  margin (quiet zone) of at least 10 narrow-bar widths (about 3–5 mm) on both
+  sides, and without it ML Kit usually rejects the barcode. That is why the
+  fallback exists. Print the labels with that margin to read the barcode itself.
 - **reading_result**: `"success"` if all three fields have values, `"none"` if
   all three are `"fault"` (no part in view), otherwise `"info lost"`.
 - If several labels are in view, the largest (nearest) one is used.
@@ -95,9 +105,12 @@ running Android 8.0 (API 26) or later.
    The server starts automatically and the screen shows its URL.
 2. Press **Battery optimization…** and set the app to *Unrestricted / Don't
    optimize*, so Android does not stop the server.
-3. Mount the phone above the read position and press **Test read**. The last
-   captured frame, the JSON result and the raw OCR lines are shown, so you can
-   adjust the aim, distance and lighting (turn on **Torch** if it is dark).
+3. Mount the phone above the read position. The **Live view** shows exactly
+   the framing that is captured, so you can adjust aim, distance and focus
+   (turn on **Torch** if it is dark). Press **Test read** to see the captured
+   frame, the JSON result and the raw OCR lines and barcodes. The live view
+   runs only while the app screen is visible; in the background the service
+   captures without it.
 4. Give the phone a fixed IP (DHCP reservation) and set that address in the
    ESP32 firmware.
 
@@ -106,7 +119,8 @@ and hold a wake lock and a Wi-Fi lock, so they keep working with the screen
 off. The app screen itself keeps the display on while open.
 
 Settings (saved on the phone): HTTP port (default 8080), read timeout, known
-cities, city snapping, torch. Saving restarts the service.
+cities, city snapping, printed number fallback, torch. Saving restarts the
+service.
 
 Every request and reply is logged with a timestamp on screen and in logcat
 (tag `Vision`).

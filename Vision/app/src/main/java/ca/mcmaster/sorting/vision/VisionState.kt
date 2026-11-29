@@ -2,6 +2,7 @@ package ca.mcmaster.sorting.vision
 
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.camera.core.Preview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -27,6 +28,14 @@ object VisionState {
 
     private val _log = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = _log
+
+    private val _previewSurface = MutableStateFlow<Preview.SurfaceProvider?>(null)
+    /** Surface of the on-screen live view while the activity is visible, else null. */
+    val previewSurface: StateFlow<Preview.SurfaceProvider?> = _previewSurface
+
+    fun setPreviewSurface(surface: Preview.SurfaceProvider?) {
+        _previewSurface.value = surface
+    }
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 

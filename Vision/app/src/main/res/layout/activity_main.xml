@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
@@ -40,6 +41,23 @@
                 android:enabled="false"
                 android:text="@string/test_read" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/live_view"
+            android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+        <!-- 3:4 portrait, the same framing as the captured image. -->
+        <androidx.camera.view.PreviewView
+            android:id="@+id/preview"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="4dp"
+            android:background="#22000000"
+            app:implementationMode="compatible"
+            app:scaleType="fitCenter" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -103,6 +121,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/snap" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/numberFallback"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/number_fallback" />
 
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/torch"

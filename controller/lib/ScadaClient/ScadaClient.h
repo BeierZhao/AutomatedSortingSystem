@@ -25,13 +25,19 @@ struct SortingResult {
 
 class ScadaClient {
 public:
-    // Starts the sender task. `host` and the paths must stay valid (use
-    // string literals or constants). The paths are where the status, alarm
-    // and sorting result reports are POSTed on the receiver.
+    // Starts the sender task. The host and the paths are copied. The paths
+    // are where the status, alarm and sorting result reports are POSTed on
+    // the receiver.
     void begin(const char *host, uint16_t port,
                const char *statusPath = "/scada/report-current-status",
                const char *alarmPath = "/scada/report-alarm",
                const char *resultPath = "/scada/report-sorting-result");
+
+    // Changes the receiver at run time. Queued reports (and the one being
+    // retried) go to the new address, and the current status and every
+    // active alarm are sent again so the new receiver is up to date.
+    void setEndpoint(const char *host, uint16_t port, const char *statusPath,
+                     const char *alarmPath, const char *resultPath);
 
     // 2.1 report current status. Never blocks.
     void reportStatus(const char *status);
@@ -57,11 +63,12 @@ private:
     void wake();
     bool send(const Event &e);
 
-    const char *host_ = nullptr;
+    // Guarded by mutex_.
+    String host_;
     uint16_t port_ = 0;
-    const char *statusPath_ = nullptr;
-    const char *alarmPath_ = nullptr;
-    const char *resultPath_ = nullptr;
+    String statusPath_;
+    String alarmPath_;
+    String resultPath_;
     SemaphoreHandle_t mutex_ = nullptr;
     TaskHandle_t task_ = nullptr;
     std::deque<Event> queue_;
