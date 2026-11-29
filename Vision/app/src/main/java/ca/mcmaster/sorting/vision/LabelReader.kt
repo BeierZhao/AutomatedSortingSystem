@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import android.util.Size
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -79,13 +80,17 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
                     .build()
                 p.unbindAll()
                 val cam = p.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, capture)
-                cam.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
-                    state.error?.let { VisionState.log("camera error: code ${it.code}") }
-                }
                 provider = p
                 camera = cam
                 imageCapture = capture
-                applyTorch()
+                // The camera opens asynchronously after binding, and enableTorch()
+                // fails ("Camera is not active") until it is open. So switch the
+                // torch on each time the camera reaches OPEN, which also covers
+                // the camera being reopened after an error or another app.
+                cam.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
+                    state.error?.let { VisionState.log("camera error: code ${it.code}") }
+                    if (state.type == CameraState.Type.OPEN) applyTorch()
+                }
                 VisionState.log("camera bound")
                 applyPreview()
             } catch (e: Exception) {
@@ -116,7 +121,6 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
             Preview.Builder().setResolutionSelector(resolution).build().also {
                 p.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, it)
                 preview = it
-                applyTorch() // re-binding may reset the torch
             }
         } catch (e: Exception) {
             VisionState.log("live view failed: ${e.message}")
@@ -127,7 +131,20 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
 
     private fun applyTorch() {
         val cam = camera ?: return
-        if (torch && cam.cameraInfo.hasFlashUnit()) cam.cameraControl.enableTorch(true)
+        if (!torch) return
+        if (!cam.cameraInfo.hasFlashUnit()) {
+            VisionState.log("torch: this camera has no flash unit")
+            return
+        }
+        val result = cam.cameraControl.enableTorch(true)
+        result.addListener({
+            try {
+                result.get()
+                VisionState.log("torch on")
+            } catch (e: Exception) {
+                VisionState.log("torch failed: ${e.cause?.message ?: e.message}")
+            }
+        }, ContextCompat.getMainExecutor(context))
     }
 
     /** Releases the camera and recognizers. Call on the main thread. */
