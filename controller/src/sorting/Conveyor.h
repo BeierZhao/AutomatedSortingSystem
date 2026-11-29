@@ -1,8 +1,11 @@
-// Conveyor stepper for interface 4.4 move conveyor.
+// Conveyor for interface 4.4 move conveyor: 28BYJ-48 stepper through a
+// ULN2003 board (4 coil pins, half-step sequence). Drive sequence and
+// calibration from the conveyor test sketch in "Conveyer System/ESP".
 //
-// Step pulses come from an esp_timer, so a move never blocks a task. One
+// Half steps come from an esp_timer, so a move never blocks a task. One
 // move runs at a time. It is an AuxAxis of the ArmMachine, which applies the
 // permit / one-command-at-a-time rules and stops it together with the arm.
+// The coils are switched off whenever the belt is not moving.
 #pragma once
 
 #include <Arduino.h>
@@ -18,10 +21,10 @@ public:
     // in the task that called stop(). Called exactly once per started move.
     using DoneFn = std::function<void(bool completed)>;
 
-    // enablePin: active low, -1 if not wired. The driver is enabled only
-    // while the belt moves.
-    void begin(int stepPin, int dirPin, int enablePin, float stepsPerMm, float speedMmPerS,
-               bool dirLevelForTrue);
+    // coilPins: ULN2003 IN1 to IN4. stepIntervalUs: time per half step.
+    // forwardReversed: swap the belt direction of `direction` = true.
+    void begin(const int coilPins[4], float stepsPerMm, uint32_t stepIntervalUs,
+               bool forwardReversed);
 
     // Starts a move. Returns false (and does not call `done`) if a move is
     // already running. A distance of 0 completes at once.
@@ -36,22 +39,21 @@ private:
     static void taskEntry(void *self);
     void taskLoop();
     void finish(bool completed);
-    void setEnabled(bool on);
+    void writeCoils(int phase);  // phase < 0: all coils off
 
-    int stepPin_ = -1;
-    int dirPin_ = -1;
-    int enablePin_ = -1;
+    int coil_[4] = {-1, -1, -1, -1};
     float stepsPerMm_ = 1.0f;
-    uint64_t halfPeriodUs_ = 1000;
-    bool dirLevelForTrue_ = true;
+    uint32_t stepIntervalUs_ = 1500;
+    bool forwardReversed_ = false;
 
     esp_timer_handle_t timer_ = nullptr;
     TaskHandle_t task_ = nullptr;
     SemaphoreHandle_t mutex_ = nullptr;
 
     // Written by start() while the timer is stopped, then only by onTimer().
-    volatile uint32_t edgesLeft_ = 0;
-    volatile bool stepLevel_ = false;
+    volatile uint32_t stepsLeft_ = 0;
+    volatile int8_t stepDir_ = 1;  // +1 or -1 through the half-step sequence
+    int phase_ = 0;                // index in the half-step sequence
 
     bool pending_ = false;
     DoneFn done_;

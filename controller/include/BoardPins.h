@@ -28,10 +28,11 @@ const int kJoystickSw = 42;      // internal pull-up, active low
 const int kUltrasonicTrig = 15;
 const int kUltrasonicEcho = 16;  // through a 5 V -> 3.3 V divider
 
-// Sorting system only: conveyor stepper driver (STEP/DIR/EN, for example
-// A4988, DRV8825 or TMC2208 in step/dir mode). Not checked on hardware.
-const int kConveyorStep = 4;
-const int kConveyorDir = 5;
-const int kConveyorEnable = 6;   // active low. -1 if the driver has no EN
+// Sorting system only. Conveyor: 28BYJ-48 through a ULN2003 board, IN1 to
+// IN4. Part sensor: KY-032 S pin, active low, powered from 3.3 V.
+// GPIO 7 to 10 and 17 are free of the strapping/USB/flash rules above.
+// Not checked on hardware.
+const int kConveyorCoil[4] = {7, 8, 9, 10};
+const int kPartSensor = 17;
 
 }  // namespace pins

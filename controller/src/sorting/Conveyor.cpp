@@ -9,28 +9,26 @@ struct Conveyor::Lock {
 };
 
 namespace {
-// Guards edgesLeft_ / stepLevel_ between the timer callback and stop().
+// Guards stepsLeft_ / phase_ between the timer callback and stop().
 portMUX_TYPE g_stepMux = portMUX_INITIALIZER_UNLOCKED;
-// esp_timer does not go below 50 us per period.
-const uint64_t kMinHalfPeriodUs = 50;
+
+// 28BYJ-48 half-step sequence, IN1 to IN4 (same as the conveyor test sketch).
+const uint8_t kSequence[8][4] = {
+    {1, 0, 0, 0}, {1, 1, 0, 0}, {0, 1, 0, 0}, {0, 1, 1, 0},
+    {0, 0, 1, 0}, {0, 0, 1, 1}, {0, 0, 0, 1}, {1, 0, 0, 1},
+};
 }  // namespace
 
-void Conveyor::begin(int stepPin, int dirPin, int enablePin, float stepsPerMm,
-                     float speedMmPerS, bool dirLevelForTrue) {
-    stepPin_ = stepPin;
-    dirPin_ = dirPin;
-    enablePin_ = enablePin;
+void Conveyor::begin(const int coilPins[4], float stepsPerMm, uint32_t stepIntervalUs,
+                     bool forwardReversed) {
+    for (int i = 0; i < 4; i++) {
+        coil_[i] = coilPins[i];
+        pinMode(coil_[i], OUTPUT);
+    }
+    writeCoils(-1);
     stepsPerMm_ = stepsPerMm;
-    dirLevelForTrue_ = dirLevelForTrue;
-    const double stepsPerS = (double)speedMmPerS * stepsPerMm;
-    halfPeriodUs_ = (uint64_t)(500000.0 / stepsPerS);
-    if (halfPeriodUs_ < kMinHalfPeriodUs) halfPeriodUs_ = kMinHalfPeriodUs;
-
-    pinMode(stepPin_, OUTPUT);
-    digitalWrite(stepPin_, LOW);
-    pinMode(dirPin_, OUTPUT);
-    if (enablePin_ >= 0) pinMode(enablePin_, OUTPUT);
-    setEnabled(false);
+    stepIntervalUs_ = stepIntervalUs < 50 ? 50 : stepIntervalUs;  // esp_timer minimum
+    forwardReversed_ = forwardReversed;
 
     mutex_ = xSemaphoreCreateMutex();
     xTaskCreatePinnedToCore(taskEntry, "conveyor", 4096, this, 3, &task_, 1);
@@ -43,8 +41,10 @@ void Conveyor::begin(int stepPin, int dirPin, int enablePin, float stepsPerMm,
     esp_timer_create(&args, &timer_);
 }
 
-void Conveyor::setEnabled(bool on) {
-    if (enablePin_ >= 0) digitalWrite(enablePin_, on ? LOW : HIGH);
+void Conveyor::writeCoils(int phase) {
+    for (int i = 0; i < 4; i++) {
+        gpio_set_level((gpio_num_t)coil_[i], phase < 0 ? 0 : kSequence[phase][i]);
+    }
 }
 
 bool Conveyor::start(bool direction, uint32_t distanceMm, DoneFn done) {
@@ -53,7 +53,7 @@ bool Conveyor::start(bool direction, uint32_t distanceMm, DoneFn done) {
     const uint32_t steps = (uint32_t)lround((double)distanceMm * stepsPerMm_);
     pending_ = true;
     done_ = std::move(done);
-    Serial.printf("[%lu] Conveyor: %s %lu mm (%lu steps)\n", millis(),
+    Serial.printf("[%lu] Conveyor: %s %lu mm (%lu half steps)\n", millis(),
                   direction ? "forward" : "backward", (unsigned long)distanceMm,
                   (unsigned long)steps);
 
@@ -61,15 +61,11 @@ bool Conveyor::start(bool direction, uint32_t distanceMm, DoneFn done) {
         xTaskNotifyGive(task_);  // completes in the conveyor task
         return true;
     }
-    digitalWrite(dirPin_, direction == dirLevelForTrue_ ? HIGH : LOW);
-    setEnabled(true);
     portENTER_CRITICAL(&g_stepMux);
-    edgesLeft_ = steps * 2;
-    stepLevel_ = false;
+    stepsLeft_ = steps;
+    stepDir_ = (direction != forwardReversed_) ? 1 : -1;
     portEXIT_CRITICAL(&g_stepMux);
-    // The first edge comes one half period later, well after the DIR and
-    // EN setup times of common drivers.
-    esp_timer_start_periodic(timer_, halfPeriodUs_);
+    esp_timer_start_periodic(timer_, stepIntervalUs_);
     return true;
 }
 
@@ -81,10 +77,9 @@ bool Conveyor::busy() {
 void Conveyor::stop() {
     esp_timer_stop(timer_);  // error if not running, which is fine
     portENTER_CRITICAL(&g_stepMux);
-    edgesLeft_ = 0;
-    stepLevel_ = false;
+    stepsLeft_ = 0;
     portEXIT_CRITICAL(&g_stepMux);
-    digitalWrite(stepPin_, LOW);
+    writeCoils(-1);
     finish(false);
 }
 
@@ -92,10 +87,10 @@ void Conveyor::onTimer(void *arg) {
     Conveyor *self = static_cast<Conveyor *>(arg);
     bool last = false;
     portENTER_CRITICAL(&g_stepMux);
-    if (self->edgesLeft_ > 0) {
-        self->stepLevel_ = !self->stepLevel_;
-        gpio_set_level((gpio_num_t)self->stepPin_, self->stepLevel_ ? 1 : 0);
-        last = --self->edgesLeft_ == 0;
+    if (self->stepsLeft_ > 0) {
+        self->phase_ = (self->phase_ + self->stepDir_ + 8) % 8;
+        self->writeCoils(self->phase_);
+        last = --self->stepsLeft_ == 0;
     }
     portEXIT_CRITICAL(&g_stepMux);
     if (last) {
@@ -110,9 +105,9 @@ void Conveyor::taskLoop() {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         // A notification left over from a move that stop() aborted must not
-        // complete the next move: that one still has edges to go.
+        // complete the next move: that one still has steps to go.
         portENTER_CRITICAL(&g_stepMux);
-        const bool arrived = edgesLeft_ == 0;
+        const bool arrived = stepsLeft_ == 0;
         portEXIT_CRITICAL(&g_stepMux);
         if (arrived) finish(true);
     }
@@ -126,7 +121,7 @@ void Conveyor::finish(bool completed) {
         pending_ = false;
         done = std::move(done_);
         done_ = nullptr;
-        setEnabled(false);
+        writeCoils(-1);  // no holding current: the 28BYJ-48 gets hot
     }
     Serial.printf("[%lu] Conveyor: %s\n", millis(), completed ? "arrived" : "stopped");
     if (done) done(completed);

@@ -1,22 +1,25 @@
 // Settings of the sorting build that are not network settings.
-// NOT MEASURED YET: set these from the real conveyor.
 #pragma once
 
 #include <stdint.h>
 
 namespace sorting {
 
-// Conveyor stepper. Steps per mm of belt travel, microstepping included:
-// (motor steps per turn * microsteps) / (pi * drive roller diameter).
-// 200 * 16 / (pi * 20 mm) = 50.9.
-const float kConveyorStepsPerMm = 50.9f;
-// Belt speed. Constant, no ramp: keep it below the speed at which the motor
-// starts without acceleration.
-const float kConveyorSpeedMmPerS = 40.0f;
-// Level of the DIR pin for `direction` = true (interface 4.4). Flip it if
-// the belt runs the wrong way.
-const bool kConveyorDirLevelForTrue = true;
-// Largest distance accepted by move-conveyor, in mm.
-const int32_t kConveyorMaxDistanceMm = 5000;
+// Conveyor: 28BYJ-48 + ULN2003, values measured with the conveyor test
+// sketch ("Conveyer System/ESP"). 4096 half steps per turn of the motor
+// output shaft, drive roller 31 mm: 4096 / (pi * 31) = 42.06 half steps/mm.
+const float kConveyorStepsPerMm = 4096.0f / (3.14159265f * 31.0f);
+// Time per half step. 1500 us is confirmed working; 1000 us gives more
+// torque margin. 1500 us is about 15.8 mm/s.
+const uint32_t kConveyorStepIntervalUs = 1500;
+// `direction` = true (interface 4.4) runs the belt the way the test sketch
+// does (feed direction). Set to true if the belt runs the wrong way.
+const bool kConveyorForwardReversed = false;
+// Largest distance accepted by move-conveyor, in mm. 470 mm takes about
+// 30 s, the gateway's motion timeout.
+const int32_t kConveyorMaxDistanceMm = 470;
+
+// KY-032 part sensor debounce.
+const uint32_t kPartSensorDebounceMs = 30;
 
 }  // namespace sorting

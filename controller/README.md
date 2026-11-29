@@ -31,13 +31,13 @@ then add `%USERPROFILE%\.platformio\packages\toolchain-gccmingw32\bin` to the PA
 | --- | --- |
 | Wi-Fi name and password, gateway address | At run time with the serial panel (below), stored in the ESP32's flash. `include/NetConfig.h` holds the defaults used until something is stored |
 | Static IP, HTTP port, and the defaults above | `include/NetConfig.h`. Copy it from `include/NetConfig.example.h`. It is git-ignored |
-| Pins (servos, joystick, ultrasonic, conveyor STEP/DIR/EN) | `include/BoardPins.h` |
+| Pins (servos, joystick, ultrasonic, conveyor ULN2003 IN1 to IN4 on GPIO 7 to 10, KY-032 part sensor on GPIO 17) | `include/BoardPins.h` |
 | Link lengths, joint limits, servo mapping, speeds, home pose | `lib/ArmKinematics/ArmConfig.h` |
 | Tool TCP offsets | `lib/ToolHead/ToolHead.h` |
 | Obstacle thresholds, joystick | `src/arm4dof/Arm4dofConfig.h` |
-| Conveyor steps per mm, speed, direction, largest distance | `src/sorting/SortingConfig.h` |
+| Conveyor steps per mm, step interval, direction, largest distance, part sensor debounce | `src/sorting/SortingConfig.h` |
 
-Not measured yet, still at the proposed defaults: wrist servo direction, offset and limits, tool offsets, obstacle thresholds, joint speeds, conveyor steps per mm and speed.
+Not measured yet, still at the proposed defaults: wrist servo direction, offset and limits, tool offsets, obstacle thresholds, joint speeds. The conveyor values (42.06 half steps/mm, 1500 us per half step) come from the teammate's test sketch in `../Conveyer System/ESP`, measured on a Wemos D1 R32, not yet on the S3.
 
 ## Status
 
@@ -52,7 +52,8 @@ Everything below has been verified **by build and PC unit tests only**. Nothing 
 | Wi-Fi and `/controller/...` endpoints 4.2, 4.3, 4.5, 4.6, 4.7 | Written, builds |
 | `/scada/report-current-status`, `/scada/report-alarm` queue | Written, builds |
 | arm4dof: obstacle monitor, joystick, endpoint 4.8 | Written, builds |
-| sorting: conveyor (4.4) on a step/dir driver, endpoint `/controller/move-conveyor` | Written, builds |
+| sorting: conveyor (4.4), 28BYJ-48 + ULN2003 half-step drive, endpoint `/controller/move-conveyor` | Written, builds |
+| sorting: KY-032 part sensor (`PartSensor`, debounce and re-arm), shown as `part_present` in `INFO` | Written, builds. Used by the sequence once it exists |
 | sorting: position config (4.1) in flash, endpoint `/controller/update-position-config` | Written, builds |
 | sorting: `/scada/report-sorting-result` (2.3) in the report queue, `SRTEST` test command | Written, builds. Nothing sends real results until the sequence exists |
 | sorting: gripper, vision client, sequence | Not started |
@@ -156,7 +157,7 @@ Raise these for team review.
 12. The obstacle distance is the median of five readings at 20 Hz, so the alarm reacts after about 150 ms.
 13. The joystick centre is read at power-up, so the stick must be released then.
 14. Sorting: only one motion command runs at a time across the arm and the conveyor. `move-conveyor` follows the rules of 4.2 and 4.3: `"rejected"` without the running permit or while any motion runs, and a running move is stopped and answered `"rejected"` by `set-running-permit` `false` or the serial `STOP`.
-15. `move-conveyor`: `direction` `true` drives the DIR pin to `kConveyorDirLevelForTrue` (`SortingConfig.h`), to be defined as the feed direction when the conveyor is built. A `distance` below 0 or above 5000 mm is answered with HTTP 400, because 4.4 has no `"invalid"` result. A distance of 0 is `"success"` without moving. The belt runs at a constant speed without a ramp. A manual `move-conveyor` does not change the reported status.
+15. `move-conveyor`: `direction` `true` is the feed direction, the way the test sketch runs the belt (`kConveyorForwardReversed` in `SortingConfig.h` swaps it). A `distance` below 0 or above 470 mm is answered with HTTP 400, because 4.4 has no `"invalid"` result; 470 mm at about 15.8 mm/s takes about 30 s, the gateway's motion timeout. A distance of 0 is `"success"` without moving. The belt runs at a constant speed without a ramp, and the coils are switched off when it stops. A manual `move-conveyor` does not change the reported status.
 16. `update-position-config`: malformed JSON is HTTP 400. A body that is valid JSON but incomplete or inconsistent is answered `{"operation_done": false}` and the reason is printed on the serial log: `repositories` needs 1 to 16 entries named `Repo<N>` with numeric `x`, `y`, `z`; `destinations` (may be empty, up to 64) must map each name to one of those repositories; `part_dock` needs numeric `x`, `y`, `z`. Reachability by the arm is not checked. On `false` the previous config stays in use. The config is kept in flash and loaded at boot. Destination names are case-sensitive and must match the OCR text.
 17. `report-sorting-result` reports are never dropped from the queue and are retried until accepted, but they are not sent again after a reconnect (they are events, not states), so a result can reach the receiver twice only if its first answer was lost.
 
