@@ -111,6 +111,14 @@ running Android 8.0 (API 26) or later.
    frame, the JSON result and the raw OCR lines and barcodes. The live view
    runs only while the app screen is visible; in the background the service
    captures without it.
+   If the label looks small, use the **Zoom** slider (or pinch the live view)
+   until the label fills roughly a third to half of the frame. Zoom crops on the
+   sensor at full resolution, so the label really gets more pixels; text
+   should be at least about 16 px tall in the capture and each narrow barcode
+   bar at least 2–3 px wide. Moving the phone closer works even better. The
+   zoom is saved and kept across restarts. (Cropping the captured image, for
+   example with a manually selected region, would not add pixels and is not
+   needed: parts always stop at the same read position.)
 4. Give the phone a fixed IP (DHCP reservation) and set that address in the
    ESP32 firmware.
 
@@ -119,8 +127,8 @@ and hold a wake lock and a Wi-Fi lock, so they keep working with the screen
 off. The app screen itself keeps the display on while open.
 
 Settings (saved on the phone): HTTP port (default 8080), read timeout, known
-cities, city snapping, printed number fallback, torch. Saving restarts the
-service.
+cities, city snapping, printed number fallback, torch (Save restarts the
+service), and zoom (applied live).
 
 Every request and reply is logged with a timestamp on screen and in logcat
 (tag `Vision`).

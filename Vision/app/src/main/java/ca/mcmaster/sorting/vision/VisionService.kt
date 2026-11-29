@@ -44,6 +44,8 @@ class VisionService : LifecycleService() {
         reader = r
         // Show the live view whenever the activity is on screen (runs on the main thread).
         lifecycleScope.launch { VisionState.previewSurface.collect { r.setPreviewSurface(it) } }
+        VisionState.setZoom(settings.zoom)
+        lifecycleScope.launch { VisionState.zoom.collect { r.setZoom(it) } }
         val port = settings.port
         try {
             server = VisionHttpServer(port) { r.read(settings.parser(), settings.readTimeoutMs) }

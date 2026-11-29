@@ -37,6 +37,22 @@ object VisionState {
         _previewSurface.value = surface
     }
 
+    private val _zoom = MutableStateFlow(1f)
+    /** Requested camera zoom ratio; the service applies it to the camera. */
+    val zoom: StateFlow<Float> = _zoom
+
+    private val _zoomRange = MutableStateFlow<ClosedFloatingPointRange<Float>?>(null)
+    /** Zoom ratios the bound camera supports, or null before it is bound. */
+    val zoomRange: StateFlow<ClosedFloatingPointRange<Float>?> = _zoomRange
+
+    fun setZoom(ratio: Float) {
+        _zoom.value = ratio
+    }
+
+    fun setZoomRange(min: Float, max: Float) {
+        _zoomRange.value = min..max
+    }
+
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
     fun setServerUrl(url: String?) {

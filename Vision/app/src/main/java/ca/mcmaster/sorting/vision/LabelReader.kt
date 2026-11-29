@@ -54,6 +54,7 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var torch = false
+    private var zoom = 1f
 
     // Live view: bound only while the activity shows it (see setPreviewSurface).
     private var preview: Preview? = null
@@ -87,9 +88,16 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
                 // fails ("Camera is not active") until it is open. So switch the
                 // torch on each time the camera reaches OPEN, which also covers
                 // the camera being reopened after an error or another app.
+                // Zoom is applied at the same point for the same reason.
                 cam.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
                     state.error?.let { VisionState.log("camera error: code ${it.code}") }
-                    if (state.type == CameraState.Type.OPEN) applyTorch()
+                    if (state.type == CameraState.Type.OPEN) {
+                        applyTorch()
+                        applyZoom()
+                    }
+                }
+                cam.cameraInfo.zoomState.observe(lifecycleOwner) { z ->
+                    VisionState.setZoomRange(z.minZoomRatio, z.maxZoomRatio)
                 }
                 VisionState.log("camera bound")
                 applyPreview()
@@ -145,6 +153,25 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
                 VisionState.log("torch failed: ${e.cause?.message ?: e.message}")
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    /**
+     * Sets the camera zoom ratio (1 = no zoom). Zoom crops on the sensor at
+     * full resolution before the frame is scaled to the capture size, so a
+     * distant label gets more pixels, unlike cropping the captured image.
+     * The live view shows the zoomed framing. Call on the main thread.
+     */
+    fun setZoom(ratio: Float) {
+        zoom = ratio
+        applyZoom()
+    }
+
+    private fun applyZoom() {
+        val cam = camera ?: return
+        val range = cam.cameraInfo.zoomState.value
+        val ratio = if (range == null) zoom else zoom.coerceIn(range.minZoomRatio, range.maxZoomRatio)
+        // Fails harmlessly if the camera is not open yet; re-applied on OPEN.
+        cam.cameraControl.setZoomRatio(ratio)
     }
 
     /** Releases the camera and recognizers. Call on the main thread. */

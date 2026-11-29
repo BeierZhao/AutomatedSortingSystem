@@ -24,6 +24,11 @@ class VisionSettings(context: Context) {
         get() = prefs.getBoolean(KEY_NUMBER_FALLBACK, true)
         set(v) = prefs.edit().putBoolean(KEY_NUMBER_FALLBACK, v).apply()
 
+    /** Camera zoom ratio, set with the slider under the live view. */
+    var zoom: Float
+        get() = prefs.getFloat(KEY_ZOOM, 1f)
+        set(v) = prefs.edit().putFloat(KEY_ZOOM, v).apply()
+
     var torch: Boolean
         get() = prefs.getBoolean(KEY_TORCH, false)
         set(v) = prefs.edit().putBoolean(KEY_TORCH, v).apply()
@@ -42,6 +47,7 @@ class VisionSettings(context: Context) {
         private const val KEY_CITIES = "cities"
         private const val KEY_SNAP = "snap"
         private const val KEY_TORCH = "torch"
+        private const val KEY_ZOOM = "zoom"
         private const val KEY_NUMBER_FALLBACK = "number_fallback"
         private const val KEY_TIMEOUT = "timeout_ms"
     }

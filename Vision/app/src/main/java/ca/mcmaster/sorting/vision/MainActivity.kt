@@ -1,11 +1,14 @@
 package ca.mcmaster.sorting.vision
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -16,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import ca.mcmaster.sorting.vision.databinding.ActivityMainBinding
+import com.google.android.material.slider.Slider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -52,6 +56,8 @@ class MainActivity : AppCompatActivity() {
             view.updateLayoutParams { height = view.width * 4 / 3 }
         }
 
+        setUpZoom()
+
         binding.startStop.setOnClickListener {
             if (VisionState.serverUrl.value == null) startService() else VisionService.stop(this)
         }
@@ -71,6 +77,23 @@ class MainActivity : AppCompatActivity() {
                         binding.testRead.isEnabled = url != null
                     }
                 }
+                launch {
+                    VisionState.zoomRange.collect { range ->
+                        binding.zoom.isEnabled = range != null
+                        if (range != null) {
+                            binding.zoom.valueFrom = range.start
+                            binding.zoom.valueTo = maxOf(range.endInclusive, range.start + 0.01f)
+                            binding.zoom.value = VisionState.zoom.value.coerceIn(range)
+                        }
+                    }
+                }
+                launch {
+                    VisionState.zoom.collect { ratio ->
+                        binding.zoomLabel.text = getString(R.string.zoom_label, ratio)
+                        val range = VisionState.zoomRange.value
+                        if (range != null && binding.zoom.value != ratio) binding.zoom.value = ratio.coerceIn(range)
+                    }
+                }
                 launch { VisionState.lastCapture.collect { binding.capture.setImageBitmap(it) } }
                 launch { VisionState.lastText.collect { binding.result.text = it } }
                 launch { VisionState.log.collect { binding.log.text = it.joinToString("\n") } }
@@ -79,6 +102,37 @@ class MainActivity : AppCompatActivity() {
 
         // Start straight away so a phone that is rebooted or reopened is back in service.
         if (savedInstanceState == null && hasCameraPermission()) VisionService.start(this)
+    }
+
+    /**
+     * Zoom slider and pinch-to-zoom on the live view. Changes go live through
+     * VisionState (the service applies them) and are saved when the gesture ends.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setUpZoom() {
+        VisionState.setZoom(settings.zoom)
+        binding.zoom.addOnChangeListener { _, value, fromUser -> if (fromUser) VisionState.setZoom(value) }
+        binding.zoom.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: Slider) = Unit
+            override fun onStopTrackingTouch(slider: Slider) {
+                settings.zoom = slider.value
+            }
+        })
+
+        val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val range = VisionState.zoomRange.value ?: return false
+                VisionState.setZoom((VisionState.zoom.value * detector.scaleFactor).coerceIn(range))
+                return true
+            }
+        })
+        binding.preview.setOnTouchListener { view, event ->
+            // Keep the ScrollView from taking a two-finger gesture.
+            if (event.pointerCount > 1) view.parent.requestDisallowInterceptTouchEvent(true)
+            pinch.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP) settings.zoom = VisionState.zoom.value
+            true
+        }
     }
 
     // The camera belongs to the service; the live view is attached only while visible.

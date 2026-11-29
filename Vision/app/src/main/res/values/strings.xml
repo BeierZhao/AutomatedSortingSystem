@@ -17,6 +17,8 @@
     <string name="torch">Torch on</string>
     <string name="number_fallback">Use printed number if barcode is unreadable</string>
     <string name="live_view">Live view</string>
+    <string name="zoom_label">Zoom %1$.1f×  (drag, or pinch the live view)</string>
+    <string name="zoom_hint">Camera zoom</string>
     <string name="save">Save</string>
     <string name="last_read">Last capture</string>
     <string name="log">Log</string>
