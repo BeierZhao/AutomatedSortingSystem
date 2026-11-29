@@ -1,9 +1,9 @@
 // 4-DOF arm project: shared arm controller + ultrasonic obstacle stop
-// and joystick manual mode. See docs/development_guide.md.
+// and joystick manual mode. A subset of the sorting build, kept as it is;
+// new work goes into src/sorting. See docs/development_guide.md.
 #include <Arduino.h>
 
 #include "AppNet.h"
-#include "Arm4dofConfig.h"
 #include "ArmDriver.h"
 #include "ArmMachine.h"
 #include "BoardPins.h"
@@ -11,11 +11,12 @@
 #include "HmiCommands.h"
 #include "Joystick.h"
 #include "ObstacleMonitor.h"
+#include "SafetyIoConfig.h"
 #include "ScadaClient.h"
 #include "SerialConsole.h"
 #include "ToolHead.h"
 
-using namespace arm4dof;
+using namespace safety;
 
 static ArmDriver driver;
 static ArmMachine machine(driver);

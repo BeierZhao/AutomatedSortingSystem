@@ -18,6 +18,7 @@ let pollTimer = null;
 let lastInfoAt = 0;
 let cfgDirty = false;     // the user is editing the configuration fields
 let epDirty = false;      // the user is editing the SCADA endpoint fields
+let prmDirty = false;     // the user is editing the engineering parameters
 
 // ---------------- Serial log ----------------
 
@@ -60,13 +61,28 @@ function render() {
     $('app-name').textContent = info.app + (demo ? ' (demo data)' : '');
 
     const statusKind = { idle: 'success', stop: 'secondary', manual: 'warning' }[info.status] || 'info';
+    // Sorting build: mode, sequence counters and latched alarms.
+    const seq = info.sequence;
+    $('sequence-block').hidden = !seq;
+    $('btn-start').hidden = !seq;
+    if (seq) {
+        $('v-mode').textContent = (info.mode || '--').toUpperCase() + (info.recovering ? ' (recovering)' : '');
+        $('v-sorted').textContent = `${seq.sorted} / ${seq.manual_parts}`;
+        $('v-last-part').textContent = seq.last_part || '--';
+        const alarms = [...seq.alarms];
+        if (info.alarm) alarms.unshift('Obstacle detected');
+        $('v-alarms').textContent = alarms.length ? 'Active alarms: ' + alarms.join(', ') : 'No active alarm.';
+        $('v-alarms').style.color = alarms.length ? 'var(--accent-red)' : '';
+        $('btn-start').disabled = !serial.isConnected || info.mode !== 'idle' || seq.busy;
+        $('jog-hint').textContent = 'Serial moves and GRIP work in IDLE only (STOP: nothing moves). They are refused while a command is running.';
+    }
     setBadge($('badge-status'), info.status, statusKind);
     $('v-permit').textContent = info.permit ? 'ON' : 'OFF';
     $('v-permit').style.color = info.permit ? 'var(--accent-green)' : 'var(--text-secondary)';
     $('v-moving').textContent = info.moving ? 'Moving' : 'At target';
     $('v-manual').textContent = info.manual ? 'Joystick' : 'HMI / auto';
 
-    // The obstacle sensor exists only in the 4-DOF build.
+    // Obstacle sensor (both builds; older firmware may not send it).
     const hasSensor = 'distance' in info;
     $('tile-distance').hidden = !hasSensor;
     if (hasSensor) {
@@ -87,7 +103,7 @@ function render() {
         if (document.activeElement !== input && !input.dataset.edited) input.value = info.target[i];
     });
 
-    // Joystick readings exist only in the 4-DOF build.
+    // Joystick readings (both builds; older firmware may not send them).
     const js = info.joystick;
     $('joystick-block').hidden = !js;
     if (js) {
@@ -105,12 +121,38 @@ function render() {
         dot.style.backgroundColor = js.x || js.y ? 'var(--accent-cyan)' : 'var(--text-muted)';
     }
 
+    // The gripper exists only in the sorting build.
+    const g = info.gripper;
+    $('gripper-card').hidden = !g;
+    if (g) {
+        const kind = { open: 'success', closed: 'info', moving: 'warning', off: 'secondary' }[g.state] || 'secondary';
+        setBadge($('badge-grip'), g.attached === false ? 'not attached' : g.state, g.attached === false ? 'danger' : kind);
+        $('v-grip-angle').textContent = fmt(g.angle);
+        $('v-grip-target').textContent = fmt(g.target);
+        $('v-grip-tcp').textContent = fmt(g.tcp_z);
+        $('grip-range').textContent = `${g.min} to ${g.max}`;
+        const slider = $('rng-grip');
+        slider.min = g.min;
+        slider.max = g.max;
+        const input = $('in-grip');
+        if (document.activeElement !== input && !input.dataset.edited) input.value = g.target;
+        if (document.activeElement !== slider) slider.value = g.target;
+    }
+
     const w = info.wifi;
     setBadge($('badge-wifi'), w.connected ? 'Wi-Fi connected' : 'Wi-Fi not connected', w.connected ? 'success' : 'danger');
     $('v-ssid').textContent = w.ssid || '--';
     $('v-ip').textContent = w.connected ? w.ip : '--';
     $('v-rssi').textContent = w.connected ? `${w.rssi} dBm` : '--';
     $('v-gw').textContent = `${w.gwhost}:${w.gwport}`;
+
+    // Engineering parameters exist only in the sorting build.
+    const prm = info.params;
+    $('params-card').hidden = !prm;
+    if (prm) {
+        $('badge-prm-baud').hidden = prm.baud === prm.baud_active;
+        if (!prmDirty) fillParams();
+    }
 
     $('badge-pending').hidden = !info.cfg.pending;
     if (!cfgDirty) fillConfig();
@@ -156,6 +198,25 @@ function checkPath(path, name) {
     if (path.length > 100) return `${name} must be at most 100 characters.`;
     if (!/^[\x21-\x7e]+$/.test(path)) return `${name} must not contain spaces or special characters.`;
     return null;
+}
+
+function fillParams() {
+    const p = info && info.params;
+    if (!p) return;
+    $('prm-gopen').value = p.grip_open;
+    $('prm-gclose').value = p.grip_closed;
+    p.limits.forEach((lim, i) => {
+        $(`prm-lmin-${i}`).value = lim[0];
+        $(`prm-lmax-${i}`).value = lim[1];
+    });
+    p.home.forEach((q, i) => { $(`prm-home-${i}`).value = q; });
+    $('prm-approach').value = p.approach;
+    $('prm-feed').value = p.feed_max;
+    $('prm-vhost').value = p.vhost;
+    $('prm-vport').value = p.vport;
+    $('prm-vpath').value = p.vpath;
+    $('prm-vtimeout').value = p.vtimeout;
+    $('prm-baud').value = String(p.baud);
 }
 
 function fillConfig() {
@@ -211,11 +272,13 @@ serial.onLine = (line) => {
     }
     let kind = 'rx';
     if (line.includes('[Nano OK]') || line.startsWith('#CFG:OK') || line.startsWith('#J:OK') ||
-        line.startsWith('#SR:OK')) kind = 'success';
+        line.startsWith('#SR:OK') || line.startsWith('#GR:OK') || line.startsWith('#PRM:OK') ||
+        line.startsWith('#ST:OK')) kind = 'success';
     if (line.includes('IK FAIL') || line.includes('ERR') || line.includes('ERROR') ||
         line.includes('Unknown command') || line.includes('Format error')) kind = 'error';
     log(line, kind);
     if (line.startsWith('#CFG:ERR')) $('cfg-hint').textContent = line.slice(9);
+    if (line.startsWith('#PRM:')) $('prm-hint').textContent = line.slice(5);
 };
 
 // ---------------- Controls ----------------
@@ -225,7 +288,7 @@ $('btn-connect').addEventListener('click', async () => {
         if (serial.isConnected) {
             await serial.disconnect();
         } else {
-            await serial.connect(115200);
+            await serial.connect(parseInt($('sel-baud').value, 10));
         }
     } catch (err) {
         // The user closing the port chooser is not an error worth showing.
@@ -237,6 +300,7 @@ $('btn-permit-on').addEventListener('click', () => send('PERMIT 1'));
 $('btn-permit-off').addEventListener('click', () => send('PERMIT 0'));
 $('btn-home').addEventListener('click', () => send('HOME'));
 $('btn-stop').addEventListener('click', () => send('STOP'));
+$('btn-start').addEventListener('click', () => send('START'));
 
 $('btn-xyz').addEventListener('click', () => {
     const v = ['in-x', 'in-y', 'in-z'].map((id) => parseFloat($(id).value));
@@ -281,6 +345,93 @@ JOINT_NAMES.forEach((name, i) => {
         go(Math.min(hi, Math.max(lo, +(info.target[i] + step).toFixed(1))));
     }));
     $('joint-rows').appendChild(row);
+});
+
+// ---------------- Gripper ----------------
+
+function gripTo(angle) {
+    if (Number.isNaN(angle)) return;
+    const g = info && info.gripper;
+    if (g) angle = Math.min(g.max, Math.max(g.min, angle));
+    const input = $('in-grip');
+    delete input.dataset.edited;
+    input.value = angle;
+    send(`GRIP ${angle}`);
+}
+
+$('btn-grip-open').addEventListener('click', () => send('GRIP OPEN'));
+$('btn-grip-close').addEventListener('click', () => send('GRIP CLOSE'));
+$('btn-grip-off').addEventListener('click', () => send('GRIP OFF'));
+$('btn-grip-go').addEventListener('click', () => gripTo(parseFloat($('in-grip').value)));
+$('in-grip').addEventListener('input', () => { $('in-grip').dataset.edited = '1'; });
+$('in-grip').addEventListener('keydown', (e) => { if (e.key === 'Enter') gripTo(parseFloat($('in-grip').value)); });
+[['btn-grip-minus', -1], ['btn-grip-plus', 1]].forEach(([id, dir]) => {
+    $(id).addEventListener('click', () => {
+        if (!info || !info.gripper) return;
+        gripTo(+(info.gripper.target + dir * parseFloat($('sel-step').value)).toFixed(1));
+    });
+});
+// Sent on release only, so dragging does not flood the serial line.
+$('rng-grip').addEventListener('change', () => gripTo(parseFloat($('rng-grip').value)));
+
+// ---------------- Engineering parameters ----------------
+
+JOINT_NAMES.forEach((name, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `
+        <span class="joint-name">${name}</span>
+        <input id="prm-lmin-${i}" class="field num prm" type="number" step="1" aria-label="${name} min">
+        <input id="prm-lmax-${i}" class="field num prm" type="number" step="1" aria-label="${name} max">
+        <button class="btn btn-primary need-conn">Save</button>`;
+    row.querySelector('button').addEventListener('click', () => {
+        const lo = parseFloat($(`prm-lmin-${i}`).value);
+        const hi = parseFloat($(`prm-lmax-${i}`).value);
+        if (Number.isNaN(lo) || Number.isNaN(hi) || !(lo < hi)) { $('prm-hint').textContent = 'Min must be a number below max.'; return; }
+        savePrm(`PRM LIMIT ${i + 1} ${lo} ${hi}`);
+    });
+    $('prm-limit-rows').appendChild(row);
+});
+
+document.addEventListener('input', (e) => { if (e.target.classList.contains('prm')) prmDirty = true; });
+document.addEventListener('change', (e) => { if (e.target.classList.contains('prm')) prmDirty = true; });
+
+async function savePrm(...cmds) {
+    for (const c of cmds) await send(c);
+    prmDirty = false;  // the next INFO shows what the board accepted
+}
+
+function num(id) { return parseFloat($(id).value); }
+
+$('btn-prm-grip').addEventListener('click', () => {
+    const o = num('prm-gopen'), c = num('prm-gclose');
+    if (Number.isNaN(o) || Number.isNaN(c)) { $('prm-hint').textContent = 'Enter both angles.'; return; }
+    savePrm(`PRM GRIP ${o} ${c}`);
+});
+$('btn-prm-home').addEventListener('click', () => {
+    const q = [0, 1, 2, 3].map((i) => num(`prm-home-${i}`));
+    if (q.some(Number.isNaN)) { $('prm-hint').textContent = 'Enter all four home angles.'; return; }
+    savePrm(`PRM HOME ${q.join(' ')}`);
+});
+$('btn-prm-home-here').addEventListener('click', () => savePrm('PRM HOME HERE'));
+$('btn-prm-approach').addEventListener('click', () => savePrm(`PRM APPROACH ${num('prm-approach')}`));
+$('btn-prm-feed').addEventListener('click', () => savePrm(`PRM FEED ${num('prm-feed')}`));
+$('btn-prm-vision').addEventListener('click', () => {
+    const host = $('prm-vhost').value.trim(), path = $('prm-vpath').value.trim();
+    if (!host) { $('prm-hint').textContent = 'Enter the vision host.'; return; }
+    const err = checkPath(path, 'The vision path');
+    if (err) { $('prm-hint').textContent = err; return; }
+    savePrm(`PRM VHOST ${host}`, `PRM VPORT ${num('prm-vport')}`, `PRM VPATH ${path}`,
+            `PRM VTIMEOUT ${num('prm-vtimeout')}`);
+});
+$('btn-prm-baud').addEventListener('click', () => {
+    const b = $('prm-baud').value;
+    if (!confirm(`Store baud rate ${b}? It is used after Reboot; then pick ${b} next to Connect and reconnect.`)) return;
+    savePrm(`PRM BAUD ${b}`);
+});
+$('btn-prm-reload').addEventListener('click', () => { prmDirty = false; fillParams(); });
+$('btn-prm-default').addEventListener('click', () => {
+    if (confirm('Forget every stored engineering parameter? The firmware defaults are used after Reboot.')) savePrm('PRM DEFAULT');
 });
 
 // ---------------- Configuration ----------------

@@ -14,6 +14,14 @@ ArmMachine *g_machine = nullptr;
 const char *g_appName = "";
 hmi::InfoExtraFn g_extra;
 hmi::CommandFn g_commands;
+hmi::ConfigGuardFn g_configGuard;
+
+// Prints "#CFG:ERR <reason>" and returns false if settings may not change now.
+bool configAllowed(Stream &io) {
+    const char *why = g_configGuard ? g_configGuard() : nullptr;
+    if (why) io.printf("#CFG:ERR %s\n", why);
+    return why == nullptr;
+}
 
 double round1(float v) { return round((double)v * 10.0) / 10.0; }
 
@@ -31,6 +39,8 @@ void printInfo(Stream &io) {
     info["manual"] = g_machine->manual();
     info["blocked"] = g_machine->tcpBlocked();
     info["moving"] = g_driver->isMoving();
+    info["mode"] = machineModeText(g_machine->mode());
+    info["recovering"] = g_machine->recovering();
 
     JsonArray joints = info["joints"].to<JsonArray>();
     JsonArray targets = info["target"].to<JsonArray>();
@@ -104,7 +114,7 @@ void jogJoint(char *args, Stream &io) {
             io.println(F("#J:ERR outside joint limits"));
             break;
         default:
-            io.println(F("#J:ERR rejected (manual mode, obstacle, or a remote command is running)"));
+            io.println(F("#J:ERR rejected (not allowed in this mode, obstacle, or a command is running)"));
             break;
     }
 }
@@ -121,6 +131,7 @@ bool handle(char *line, Stream &io) {
         return true;
     }
     if (strncasecmp(line, "SET ", 4) == 0) {
+        if (!configAllowed(io)) return true;
         char *key = line + 4;
         while (*key == ' ') key++;
         char *value = strchr(key, ' ');
@@ -138,6 +149,7 @@ bool handle(char *line, Stream &io) {
         return true;
     }
     if (strcasecmp(line, "FACTORY") == 0) {
+        if (!configAllowed(io)) return true;
         settings::clear();
         io.println(F("#CFG:OK stored settings cleared, REBOOT to apply"));
         return true;
@@ -166,5 +178,7 @@ void begin(SerialConsole &console, ArmDriver &driver, ArmMachine &machine,
     g_commands = std::move(commands);
     console.setExtension(handle);
 }
+
+void setConfigGuard(ConfigGuardFn fn) { g_configGuard = std::move(fn); }
 
 }  // namespace hmi

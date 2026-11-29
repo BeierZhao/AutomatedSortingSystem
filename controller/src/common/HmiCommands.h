@@ -28,4 +28,10 @@ using CommandFn = std::function<bool(char *line, Stream &io)>;
 void begin(SerialConsole &console, ArmDriver &driver, ArmMachine &machine,
            const char *appName, InfoExtraFn extra = nullptr, CommandFn commands = nullptr);
 
+// Optional: asked before SET and FACTORY change a stored setting. Returns
+// nullptr to allow it, or the reason it is refused (sorting build: only in
+// IDLE or STOP).
+using ConfigGuardFn = std::function<const char *()>;
+void setConfigGuard(ConfigGuardFn fn);
+
 }  // namespace hmi

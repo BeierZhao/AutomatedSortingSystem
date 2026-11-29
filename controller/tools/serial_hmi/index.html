@@ -168,6 +168,10 @@
         </div>
         <div class="header-controls">
             <span id="badge-conn" class="badge badge-secondary">Disconnected</span>
+            <select id="sel-baud" class="field" style="flex:0 0 auto; padding:5px 6px; font-size:12px;" aria-label="Baud rate" title="Must match the board's baud rate (PRM BAUD)">
+                <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+                <option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+            </select>
             <button id="btn-connect" class="btn btn-primary">Connect serial</button>
         </div>
     </header>
@@ -229,6 +233,15 @@
                 <button id="btn-permit-off" class="btn btn-secondary need-conn">Permit OFF</button>
                 <button id="btn-home" class="btn btn-secondary need-conn">Home</button>
                 <button id="btn-stop" class="btn btn-danger need-conn">Stop</button>
+                <button id="btn-start" class="btn btn-primary need-conn" hidden title="IDLE -> AUTO, same as /controller/start">Start AUTO</button>
+            </div>
+            <div id="sequence-block" hidden>
+                <div class="tiles tiles-3">
+                    <div class="tile"><div class="tile-label">Mode</div><div class="tile-value small" id="v-mode">--</div></div>
+                    <div class="tile"><div class="tile-label">Sorted / manual</div><div class="tile-value small" id="v-sorted">--</div></div>
+                    <div class="tile"><div class="tile-label">Last part</div><div class="tile-value small" id="v-last-part">--</div></div>
+                </div>
+                <div class="hint" id="v-alarms"></div>
             </div>
 
             <div class="card-title section-gap">Move TCP (mm)</div>
@@ -249,7 +262,73 @@
                 </select>
             </div>
             <div id="joint-rows"></div>
-            <div class="hint">Serial moves work without the running permit. They are refused in manual mode, while an HTTP command is running, and (joints 1 to 3) while the obstacle alarm is active.</div>
+            <div class="hint" id="jog-hint">Serial moves work without the running permit. They are refused in manual mode, while an HTTP command is running, and (joints 1 to 3) while the obstacle alarm is active.</div>
+        </section>
+
+        <!-- Gripper, sorting build only -->
+        <section class="card" id="gripper-card" hidden>
+            <div class="card-title">Gripper <span id="badge-grip" class="badge badge-secondary">--</span></div>
+            <div class="tiles tiles-3">
+                <div class="tile"><div class="tile-label">Servo angle now</div><div class="tile-value"><span id="v-grip-angle">--</span><span class="tile-unit">&deg;</span></div></div>
+                <div class="tile"><div class="tile-label">Target</div><div class="tile-value"><span id="v-grip-target">--</span><span class="tile-unit">&deg;</span></div></div>
+                <div class="tile"><div class="tile-label">TCP Z offset</div><div class="tile-value"><span id="v-grip-tcp">--</span><span class="tile-unit">mm</span></div></div>
+            </div>
+            <div class="row section-gap">
+                <button id="btn-grip-open" class="btn btn-success need-conn">Open</button>
+                <button id="btn-grip-close" class="btn btn-primary need-conn">Close</button>
+                <button id="btn-grip-off" class="btn btn-secondary need-conn" title="Switch the servo PWM off: the servo goes limp and drops a held part">Off (limp)</button>
+            </div>
+            <div class="row">
+                <span class="joint-name">Servo angle<br><span class="joint-range" id="grip-range">--</span></span>
+                <button id="btn-grip-minus" class="btn btn-secondary btn-jog need-conn" aria-label="Gripper minus">&minus;</button>
+                <input id="in-grip" class="field num" type="number" step="1" aria-label="Gripper servo angle">
+                <button id="btn-grip-plus" class="btn btn-secondary btn-jog need-conn" aria-label="Gripper plus">+</button>
+                <button id="btn-grip-go" class="btn btn-primary need-conn">Go</button>
+            </div>
+            <div class="row">
+                <input id="rng-grip" type="range" min="90" max="180" step="1" style="flex:1" class="need-conn" aria-label="Gripper servo angle slider">
+            </div>
+            <div class="hint">The open / closed angles are engineering parameters (card below). The jog step is the one of Jog joints. The TCP (XYZ moves) is the fingertip centre of the closed gripper. GRIP commands work in IDLE only.</div>
+        </section>
+
+        <!-- Engineering parameters, sorting build only -->
+        <section class="card" id="params-card" hidden>
+            <div class="card-title">Engineering parameters <span id="badge-prm-baud" class="badge badge-warning" hidden>Reboot to apply baud</span></div>
+            <div class="row"><label>Gripper open</label><input id="prm-gopen" class="field num prm" type="number" step="1"><label style="width:auto">closed</label><input id="prm-gclose" class="field num prm" type="number" step="1"><button id="btn-prm-grip" class="btn btn-primary need-conn">Save</button></div>
+            <div class="card-title section-gap">Joint soft limits (physical &deg;)</div>
+            <div id="prm-limit-rows"></div>
+            <div class="card-title section-gap">Home pose (physical &deg;)</div>
+            <div class="row">
+                <input id="prm-home-0" class="field num prm" type="number" step="0.1" aria-label="Home joint 1">
+                <input id="prm-home-1" class="field num prm" type="number" step="0.1" aria-label="Home joint 2">
+                <input id="prm-home-2" class="field num prm" type="number" step="0.1" aria-label="Home joint 3">
+                <input id="prm-home-3" class="field num prm" type="number" step="0.1" aria-label="Home joint 4">
+            </div>
+            <div class="row">
+                <button id="btn-prm-home" class="btn btn-primary need-conn">Save</button>
+                <button id="btn-prm-home-here" class="btn btn-secondary need-conn" title="Store the current joint angles as home">Use current pose</button>
+            </div>
+            <div class="card-title section-gap">Sequence</div>
+            <div class="row"><label>Approach height</label><input id="prm-approach" class="field num prm" type="number" step="1"><span class="tile-unit">mm</span><button id="btn-prm-approach" class="btn btn-primary need-conn">Save</button></div>
+            <div class="row"><label>Feed max distance</label><input id="prm-feed" class="field num prm" type="number" step="10"><span class="tile-unit">mm</span><button id="btn-prm-feed" class="btn btn-primary need-conn">Save</button></div>
+            <div class="card-title section-gap">Vision phone (3.1)</div>
+            <div class="row"><label>Host</label><input id="prm-vhost" class="field prm" type="text" maxlength="63" spellcheck="false"></div>
+            <div class="row"><label>Port</label><input id="prm-vport" class="field num prm" type="number" min="1" max="65535"><label style="width:auto">timeout</label><input id="prm-vtimeout" class="field num prm" type="number" step="500"><span class="tile-unit">ms</span></div>
+            <div class="row"><label>Path</label><input id="prm-vpath" class="field prm" type="text" maxlength="100" spellcheck="false"></div>
+            <div class="row"><button id="btn-prm-vision" class="btn btn-primary need-conn">Save vision</button></div>
+            <div class="card-title section-gap">Serial</div>
+            <div class="row"><label>Baud rate</label>
+                <select id="prm-baud" class="field prm" style="flex:0 0 auto">
+                    <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+                    <option>115200</option><option>230400</option><option>460800</option><option>921600</option>
+                </select>
+                <button id="btn-prm-baud" class="btn btn-primary need-conn">Save</button>
+            </div>
+            <div class="row section-gap">
+                <button id="btn-prm-reload" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
+                <button id="btn-prm-default" class="btn btn-secondary need-conn" title="Forget every stored engineering parameter">Defaults</button>
+            </div>
+            <div class="hint" id="prm-hint">Changed only in IDLE or STOP. Applied at once, except the baud rate (after Reboot; then reconnect with the new rate).</div>
         </section>
 
         <!-- Network + configuration -->

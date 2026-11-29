@@ -1,8 +1,11 @@
-// Joystick: the SW button switches manual mode, and in manual mode the
-// stick moves the TCP in world X-Y with Z held (20 Hz task).
+// Joystick (20 Hz task). A long press of the SW button switches manual
+// mode on or off; a short click in manual mode calls the click callback
+// (sorting: gripper open / close). In manual mode the stick moves the TCP in
+// world X-Y with Z held.
 #pragma once
 
 #include <Arduino.h>
+#include <functional>
 
 #include "ArmMachine.h"
 
@@ -22,6 +25,9 @@ public:
     };
     Reading reading() const { return reading_; }
 
+    // Short click of SW while in manual mode. Runs in the joystick task.
+    void onClick(std::function<void()> fn) { clickFn_ = std::move(fn); }
+
 private:
     static void taskEntry(void *self);
     void taskLoop();
@@ -38,6 +44,9 @@ private:
     int centreY_ = 2048;
     bool swStable_ = false;  // debounced "pressed"
     bool swLast_ = false;
+    uint32_t swDownMs_ = 0;
+    bool longFired_ = false;  // the current press already toggled manual mode
+    std::function<void()> clickFn_;
     // Commanded TCP position in manual mode, mm.
     float x_ = 0.0f, y_ = 0.0f, z_ = 0.0f;
 };

@@ -145,11 +145,22 @@ class DemoSerial {
             joystick: { raw_x: 2048, raw_y: 2048, centre_x: 2048, centre_y: 2048, x: 0, y: 0, sw: false }
         };
         if (app === 'sorting') {
-            // The sorting build has no obstacle sensor and no joystick.
+            // The sorting build is the full build: obstacle sensor and
+            // joystick as in arm4dof, plus conveyor, part sensor, gripper.
             this.s.app = 'sorting';
-            delete this.s.distance; delete this.s.alarm; delete this.s.joystick;
             this.s.conveyor_moving = false;
             this.s.position_config = { valid: false, repositories: 0, destinations: 0 };
+            this.s.gripper = { state: 'open', angle: 90, target: 90, open: 90, closed: 180,
+                               min: 90, max: 180, attached: true, tcp_z: -85 };
+            this.s.mode = 'stop';
+            this.s.recovering = false;
+            this.s.sequence = { busy: false, sorted: 0, manual_parts: 0, last_part: '', alarms: [] };
+            this.s.params = { grip_open: 90, grip_closed: 180,
+                              limits: [[-70, 70], [25, 110], [5, 50], [-70, 70]], home: [0, 67, 32, 0],
+                              approach: 40, feed_max: 940, vhost: '192.168.1.60', vport: 8080,
+                              vpath: '/vision/read-part-label', vtimeout: 12000, baud: 115200, baud_active: 115200 };
+            // The 85 mm TCP offset of the closed gripper.
+            this.s.z = +(this.s.z - 85).toFixed(1);
         }
     }
     isSupported() { return true; }
@@ -160,7 +171,8 @@ class DemoSerial {
         const r = 140 * Math.cos(b * d) + 155 * Math.cos(a * d);
         this.s.x = +(r * Math.cos(yaw * d)).toFixed(1);
         this.s.y = +(r * Math.sin(yaw * d)).toFixed(1);
-        this.s.z = +(140 * Math.sin(b * d) - 155 * Math.sin(a * d)).toFixed(1);
+        const tool = this.s.gripper ? this.s.gripper.tcp_z : 0;
+        this.s.z = +(140 * Math.sin(b * d) - 155 * Math.sin(a * d) + tool).toFixed(1);
     }
     send(cmd) {
         if (!this.isConnected) return Promise.resolve(false);
@@ -181,12 +193,52 @@ class DemoSerial {
                 j.sw = Math.floor(t) % 4 === 0;
             }
             reply('#INFO:' + JSON.stringify(s));
+        } else if (/^GRIP(\s|$)/.test(up) && s.gripper) {
+            const g = s.gripper;
+            const arg = up.slice(4).trim();
+            let t;
+            if (arg === 'OPEN') t = g.open;
+            else if (arg === 'CLOSE') t = g.closed;
+            else if (arg === 'OFF') { g.state = 'off'; reply('#GR:OK off (servo limp)'); return Promise.resolve(true); }
+            else t = parseFloat(arg);
+            if (Number.isNaN(t)) {
+                reply('#GR:ERR usage: GRIP OPEN|CLOSE|OFF|<angle>');
+            } else {
+                t = Math.min(g.max, Math.max(g.min, t));
+                g.target = g.angle = t;
+                g.state = t === g.closed ? 'closed' : t === g.open ? 'open' : 'custom';
+                reply(`#GR:OK ${t.toFixed(1)}`);
+            }
         } else if (up === 'SRTEST' && s.app === 'sorting') {
             reply(`#SR:OK test sorting result queued for ${s.wifi.srpath}`);
         } else if (up.startsWith('PERMIT ')) {
             s.permit = up.endsWith('1');
             s.status = s.permit ? 'idle' : 'stop';
+            if (s.mode) s.mode = s.status;
             reply('[Nano] Machine status: ' + s.status);
+        } else if (up === 'START' && s.sequence) {
+            if (s.mode !== 'idle') { reply(`#ST:ERR ignored, needs IDLE (now ${s.mode})`); return Promise.resolve(true); }
+            s.mode = 'auto'; s.status = 'moving conveyor';
+            reply('#ST:OK AUTO started');
+            // The demo belt finds no part and AUTO ends after a few seconds.
+            setTimeout(() => { if (s.mode === 'auto') { s.mode = 'idle'; s.status = 'idle'; } }, 4000);
+        } else if (up.startsWith('PRM') && s.params) {
+            const a = cmd.trim().split(/\s+/).slice(1);
+            const key = (a[0] || '').toUpperCase();
+            const p = s.params;
+            if (s.mode !== 'idle' && s.mode !== 'stop') { reply(`#PRM:ERR only in IDLE or STOP (now ${s.mode})`); return Promise.resolve(true); }
+            if (key === 'GRIP') { p.grip_open = +a[1]; p.grip_closed = +a[2]; s.gripper.open = p.grip_open; s.gripper.closed = p.grip_closed; }
+            else if (key === 'LIMIT') p.limits[a[1] - 1] = [+a[2], +a[3]];
+            else if (key === 'HOME') p.home = a[1] && a[1].toUpperCase() === 'HERE' ? [...s.joints] : a.slice(1, 5).map(Number);
+            else if (key === 'APPROACH') p.approach = +a[1];
+            else if (key === 'FEED') p.feed_max = +a[1];
+            else if (key === 'VHOST') p.vhost = a[1];
+            else if (key === 'VPORT') p.vport = +a[1];
+            else if (key === 'VPATH') p.vpath = a[1];
+            else if (key === 'VTIMEOUT') p.vtimeout = +a[1];
+            else if (key === 'BAUD') p.baud = +a[1];
+            else { reply('#PRM:ERR unknown key'); return Promise.resolve(true); }
+            reply(`#PRM:OK ${a.join(' ')}`);
         } else if (up.startsWith('J ')) {
             const [, n, ang] = cmd.split(/\s+/);
             const lim = s.limits[n - 1];
@@ -217,6 +269,8 @@ class DemoSerial {
             s.wifi.ssid = s.cfg.ssid; s.wifi.gwhost = s.cfg.gwhost; s.wifi.gwport = s.cfg.gwport;
             s.wifi.stpath = s.cfg.stpath; s.wifi.alpath = s.cfg.alpath; s.wifi.srpath = s.cfg.srpath;
             s.cfg.pending = false; s.permit = false; s.status = 'stop';
+            if (s.mode) s.mode = 'stop';
+            if (s.params) s.params.baud_active = s.params.baud;
             reply('#CFG:OK rebooting');
         } else {
             reply('[demo] ' + cmd);
