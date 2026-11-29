@@ -105,6 +105,37 @@ class LabelParserTest {
         assertEquals(LabelReading("info lost", "Oakville", "Hamilton", "none"), strict.parse(photo, emptyList()))
     }
 
+    @Test fun rotatedLabelAtAnyAngle() {
+        for (angle in listOf(8.0, 25.0, -40.0, 90.0, 135.0, 180.0, -90.0, -150.0)) {
+            assertEquals(
+                "angle $angle",
+                LabelReading("success", "Oakville", "Hamilton", "345678"),
+                parser.parse(photo.map { it.rotated(angle) }, emptyList()),
+            )
+        }
+    }
+
+    @Test fun rotatedLabelStillIgnoresNumberAboveKey() {
+        val withoutOwnNumber = photo.filter { it.top != 1124 }
+        for (angle in listOf(60.0, 180.0, -100.0)) {
+            assertEquals("angle $angle", "none", parser.parse(withoutOwnNumber.map { it.rotated(angle) }, emptyList()).partId)
+        }
+    }
+
+    @Test fun rotatedValueOnAnotherRowIsNotTaken() {
+        val lines = listOf(key("Origin:", 0), key("Destination:", 1), value("Toronto", 1))
+        val r = parser.parse(lines.map { it.rotated(70.0) }, listOf(barcode("5")))
+        assertEquals("none", r.origin)
+        assertEquals("Toronto", r.destination)
+    }
+
+    @Test fun scoreRanksFullerReadings() {
+        val full = LabelReading("success", "A", "B", "1")
+        val blank = LabelReading("info lost", "A", "none", "1")
+        val lost = LabelReading("info lost", "A", "fault", "1")
+        assert(full.score > blank.score && blank.score > lost.score && lost.score > LabelReading.FAULT_READING.score)
+    }
+
     @Test fun barcodeWinsOverPrintedNumber() {
         assertEquals("111", parser.parse(photo, listOf(barcode("111"))).partId)
     }

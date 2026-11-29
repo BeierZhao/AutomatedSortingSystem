@@ -84,6 +84,17 @@ Part ID:                   <- blank text cell
 - **reading_result**: `"success"` if all three fields have values, `"none"` if
   all three are `"fault"` (no part in view), otherwise `"info lost"`.
 - If several labels are in view, the largest (nearest) one is used.
+- **Rotated labels** are supported at any angle:
+  - The parser measures the label's angle from the key lines (`Origin`,
+    `Destination`, `Part ID`) and rotates all OCR lines back before applying
+    the "same row / to the right / below" rules.
+  - OCR often cannot read text that is sideways or upside down. So if the
+    upright pass does not give `"success"`, OCR is repeated with the image
+    turned 90°, 270° and 180°, and the most complete result is kept. An
+    upright label costs nothing extra; a turned one costs up to three more
+    OCR passes (a few hundred ms each). Retries stop when the read timeout is
+    close. The debug text shows `(read with the image turned N°)`.
+  - The barcode scanner already works at any rotation, so it runs once.
 
 The parsing logic is in `LabelParser.kt` and has no Android dependencies;
 `LabelParserTest.kt` covers the rules above.

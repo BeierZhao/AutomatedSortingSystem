@@ -18,18 +18,56 @@ import org.json.JSONObject
  * The key ("Origin:") and the value ("Hamilton") sit in separate table cells,
  * so OCR may return them as one line or as two lines on the same row. Both
  * cases are handled.
+ *
+ * The label may be rotated by any angle. Before the row/column rules are
+ * applied, all lines are rotated back by the angle of the key lines, so
+ * "same row", "to the right" and "below" mean the label's own directions.
+ * (Turning the image itself by 90/180/270 degrees for OCR is done by the
+ * caller, see LabelReader.)
  */
 
-/** An OCR text line with its bounding box in image pixels. */
-data class TextBox(
-    val text: String,
-    val left: Int,
-    val top: Int,
-    val right: Int,
-    val bottom: Int,
-) {
+/** A point in image pixels. */
+data class Pt(val x: Float, val y: Float)
+
+/**
+ * An OCR text line. [corners] are clockwise from the text's own top-left
+ * (top-left, top-right, bottom-right, bottom-left, as ML Kit reports them),
+ * so for rotated text they describe a rotated rectangle.
+ */
+class TextBox(val text: String, val corners: List<Pt>) {
+    /** An upright line with the given bounding box. */
+    constructor(text: String, left: Int, top: Int, right: Int, bottom: Int) : this(
+        text,
+        listOf(
+            Pt(left.toFloat(), top.toFloat()), Pt(right.toFloat(), top.toFloat()),
+            Pt(right.toFloat(), bottom.toFloat()), Pt(left.toFloat(), bottom.toFloat()),
+        ),
+    )
+
+    init {
+        require(corners.size == 4) { "a text line needs 4 corners" }
+    }
+
+    // Axis-aligned bounds. Meaningful once the line is upright (after deskew).
+    val left: Int get() = corners.minOf { it.x }.toInt()
+    val top: Int get() = corners.minOf { it.y }.toInt()
+    val right: Int get() = corners.maxOf { it.x }.toInt()
+    val bottom: Int get() = corners.maxOf { it.y }.toInt()
     val height: Int get() = (bottom - top).coerceAtLeast(1)
     val centerX: Int get() = (left + right) / 2
+
+    /** Direction of the text baseline (top-left -> top-right), as a vector. */
+    val direction: Pt get() = Pt(corners[1].x - corners[0].x, corners[1].y - corners[0].y)
+
+    /** This line rotated by [degrees] (clockwise on screen) about the image origin. */
+    fun rotated(degrees: Double): TextBox {
+        val r = Math.toRadians(degrees)
+        val c = kotlin.math.cos(r).toFloat()
+        val s = kotlin.math.sin(r).toFloat()
+        return TextBox(text, corners.map { Pt(it.x * c - it.y * s, it.x * s + it.y * c) })
+    }
+
+    override fun toString() = "TextBox($text, $corners)"
 }
 
 /** A decoded barcode with its bounding box in image pixels. */
@@ -56,6 +94,19 @@ data class LabelReading(
         .put("destination", destination)
         .put("part_id", partId)
 
+    /**
+     * How much of the label was read: 2 per field with a value, 1 per field
+     * whose label was found blank. Used to pick the best image orientation.
+     */
+    val score: Int
+        get() = listOf(origin, destination, partId).sumOf {
+            when (it) {
+                FAULT -> 0
+                NONE -> 1
+                else -> 2
+            }.toInt()
+        }
+
     companion object {
         const val SUCCESS = "success"
         const val INFO_LOST = "info lost"
@@ -80,7 +131,8 @@ class LabelParser(
 ) {
     private val cities = knownCities.map { it.trim() }.filter { it.isNotEmpty() }
 
-    fun parse(lines: List<TextBox>, barcodes: List<BarcodeBox>): LabelReading {
+    fun parse(rawLines: List<TextBox>, barcodes: List<BarcodeBox>): LabelReading {
+        val lines = deskew(rawLines)
         val keyed = lines.map { it to splitKey(it.text) }
         val keyLines = keyed.filter { it.second != null }.map { it.first }.toSet()
 
@@ -97,6 +149,25 @@ class LabelParser(
             else -> LabelReading.INFO_LOST
         }
         return LabelReading(result, origin, destination, partId)
+    }
+
+    /**
+     * Rotates all lines so the label's text runs left to right. The label
+     * angle is the length-weighted mean baseline direction of the key lines
+     * (all keys on one label are parallel); without keys the lines are kept.
+     */
+    private fun deskew(lines: List<TextBox>): List<TextBox> {
+        var dx = 0.0
+        var dy = 0.0
+        for (line in lines) {
+            if (splitKey(line.text) == null) continue
+            dx += line.direction.x
+            dy += line.direction.y
+        }
+        if (dx == 0.0 && dy == 0.0) return lines
+        val angle = Math.toDegrees(kotlin.math.atan2(dy, dx))
+        if (kotlin.math.abs(angle) < MIN_DESKEW_DEGREES) return lines
+        return lines.map { it.rotated(-angle) }
     }
 
     // ---- Origin / Destination ---------------------------------------------
@@ -226,6 +297,9 @@ class LabelParser(
 
         /** How far right of the key a value cell may start, in key line heights. */
         private const val MAX_VALUE_GAP_IN_LINE_HEIGHTS = 10
+
+        /** Below this tilt the lines are used as they are. */
+        private const val MIN_DESKEW_DEGREES = 1.0
 
         /** How far below the "Part ID" key the printed number may be (barcode in between). */
         private const val MAX_NUMBER_DROP_IN_LINE_HEIGHTS = 15

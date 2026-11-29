@@ -22,11 +22,13 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.locks.ReentrantLock
 
 /**
@@ -201,21 +203,48 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
         try {
             val capture = imageCapture ?: throw IllegalStateException("camera not ready")
             val bitmap = captureUpright(capture, remainingMs())
-            val input = InputImage.fromBitmap(bitmap, 0)
-            val textTask = textRecognizer.process(input)
-            val barcodeTask = barcodeScanner.process(input)
-            val text = Tasks.await(textTask, remainingMs(), TimeUnit.MILLISECONDS)
+            val upright = InputImage.fromBitmap(bitmap, 0)
+            val barcodeTask = barcodeScanner.process(upright) // works at any rotation
+            val firstText = textRecognizer.process(upright)
             val codes = Tasks.await(barcodeTask, remainingMs(), TimeUnit.MILLISECONDS)
-
-            val lines = text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-                line.boundingBox?.let { TextBox(line.text, it.left, it.top, it.right, it.bottom) }
-            }
             val barcodes = codes.mapNotNull { code ->
                 code.boundingBox?.let { BarcodeBox(code.rawValue, it.left, it.top, it.right, it.bottom) }
             }
-            val reading = parser.parse(lines, barcodes)
+
+            // Tilted labels are handled by the parser's deskew. Text turned
+            // sideways or upside down is often not recognised at all, so if
+            // the upright pass does not read the whole label, OCR is repeated
+            // with the image turned by 90/270/180 degrees and the best result
+            // is kept. Stops early on success or when time runs out.
+            var lines = toLines(Tasks.await(firstText, remainingMs(), TimeUnit.MILLISECONDS))
+            var reading = parser.parse(lines, barcodes)
+            var turned = 0
+            for (degrees in RETRY_ROTATIONS) {
+                if (reading.readingResult == LabelReading.SUCCESS) break
+                if (remainingMs() < MIN_RETRY_BUDGET_MS) {
+                    VisionState.log("no time left to try other label orientations")
+                    break
+                }
+                val text = try {
+                    Tasks.await(
+                        textRecognizer.process(InputImage.fromBitmap(bitmap, degrees)),
+                        remainingMs(), TimeUnit.MILLISECONDS,
+                    )
+                } catch (e: TimeoutException) {
+                    VisionState.log("OCR at $degrees° timed out")
+                    break
+                }
+                val candidateLines = toLines(text)
+                val candidate = parser.parse(candidateLines, barcodes)
+                if (candidate.score > reading.score) {
+                    reading = candidate
+                    lines = candidateLines
+                    turned = degrees
+                }
+            }
 
             val details = StringBuilder(reading.toJson().toString(2))
+            if (turned != 0) details.append("\n(read with the image turned $turned°)")
             details.append("\n\nOCR lines:\n")
             lines.forEach { details.append("  ").append(it.text).append("\n") }
             details.append("Barcodes:\n")
@@ -229,6 +258,16 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
             return LabelReading.FAULT_READING
         } finally {
             readLock.unlock()
+        }
+    }
+
+    /** OCR lines with their rotated corner points (falls back to the box). */
+    private fun toLines(text: Text): List<TextBox> = text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+        val corners = line.cornerPoints
+        when {
+            corners != null && corners.size == 4 ->
+                TextBox(line.text, corners.map { Pt(it.x.toFloat(), it.y.toFloat()) })
+            else -> line.boundingBox?.let { TextBox(line.text, it.left, it.top, it.right, it.bottom) }
         }
     }
 
@@ -262,5 +301,13 @@ class LabelReader(private val context: Context, private val lifecycleOwner: Life
         val scale = maxSide.toFloat() / maxOf(bitmap.width, bitmap.height)
         if (scale >= 1f) return bitmap
         return Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+    }
+
+    companion object {
+        /** Extra OCR orientations, in order, when the upright pass is incomplete. */
+        private val RETRY_ROTATIONS = listOf(90, 270, 180)
+
+        /** Do not start another OCR pass with less time than this left. */
+        private const val MIN_RETRY_BUDGET_MS = 700L
     }
 }
