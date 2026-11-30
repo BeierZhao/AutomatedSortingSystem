@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <limits.h>
 
-#include "Arm4dofConfig.h"
+#include "SafetyIoConfig.h"
 
-using namespace arm4dof;
+using namespace safety;
 
 namespace {
 const uint32_t kPeriodMs = 50;     // 20 Hz

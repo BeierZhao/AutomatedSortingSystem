@@ -75,11 +75,43 @@
         main {
             flex: 1;
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 14px;
             padding: 14px;
             align-items: start;
         }
+        /* Three columns: Monitor | Operate | Configure. Narrower windows put
+           Configure under the other two (its cards side by side), phones
+           stack everything. */
+        .column { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+        .col-title {
+            font-size: 11px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase;
+            color: var(--accent-cyan); padding: 0 2px 6px; border-bottom: 2px solid var(--border-color);
+        }
+        .col-sub { color: var(--text-muted); letter-spacing: 0; text-transform: none; font-weight: 400; margin-left: 8px; }
+        @media (max-width: 1250px) {
+            main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .column:nth-child(3) {
+                grid-column: 1 / -1;
+                display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+            }
+            .column:nth-child(3) .col-title { grid-column: 1 / -1; }
+        }
+        @media (max-width: 760px) {
+            main, .column:nth-child(3) { grid-template-columns: minmax(0, 1fr); }
+        }
+        .sub-title {
+            font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;
+            color: var(--text-secondary); margin: 14px 0 8px; padding-top: 10px;
+            border-top: 1px solid var(--border-color);
+            display: flex; justify-content: space-between; align-items: center; gap: 8px;
+        }
+        .sub-note { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text-muted); }
+        .alarm-box {
+            margin-top: 8px; padding: 8px 10px; border-radius: 6px; font-size: 12px;
+            background-color: var(--bg-panel); color: var(--text-secondary); border: 1px solid transparent;
+        }
+        .alarm-box.active { background-color: rgba(239, 68, 68, 0.15); color: var(--accent-red); border-color: var(--accent-red); font-weight: 600; }
         .card {
             background-color: var(--bg-card);
             border: 1px solid var(--border-color);
@@ -168,130 +200,286 @@
         </div>
         <div class="header-controls">
             <span id="badge-conn" class="badge badge-secondary">Disconnected</span>
+            <select id="sel-baud" class="field" style="flex:0 0 auto; padding:5px 6px; font-size:12px;" aria-label="Baud rate" title="Must match the board's baud rate (PRM BAUD)">
+                <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+                <option selected>115200</option><option>230400</option><option>460800</option><option>921600</option>
+            </select>
             <button id="btn-connect" class="btn btn-primary">Connect serial</button>
         </div>
     </header>
 
     <main>
-        <!-- Monitoring -->
-        <section class="card">
-            <div class="card-title">Machine <span id="badge-status" class="badge badge-secondary">--</span></div>
-            <div class="tiles">
-                <div class="tile"><div class="tile-label">Running permit</div><div class="tile-value" id="v-permit">--</div></div>
-                <div class="tile"><div class="tile-label">Motion</div><div class="tile-value" id="v-moving">--</div></div>
-                <div class="tile"><div class="tile-label">Control</div><div class="tile-value" id="v-manual">--</div></div>
-                <div class="tile" id="tile-distance"><div class="tile-label">Obstacle distance</div><div class="tile-value" id="v-distance">--</div></div>
-            </div>
+        <!-- ============ Column 1: Monitor (read-only) ============ -->
+        <div class="column">
+            <div class="col-title">Monitor</div>
 
-            <div class="card-title section-gap">TCP position</div>
-            <div class="tiles tiles-3">
-                <div class="tile"><div class="tile-label">X forward</div><div class="tile-value"><span id="v-x">--</span><span class="tile-unit">mm</span></div></div>
-                <div class="tile"><div class="tile-label">Y side</div><div class="tile-value"><span id="v-y">--</span><span class="tile-unit">mm</span></div></div>
-                <div class="tile"><div class="tile-label">Z up</div><div class="tile-value"><span id="v-z">--</span><span class="tile-unit">mm</span></div></div>
-            </div>
+            <section class="card">
+                <div class="card-title">Machine <span id="badge-status" class="badge badge-secondary">--</span></div>
+                <div class="tiles">
+                    <div class="tile"><div class="tile-label">Mode</div><div class="tile-value" id="v-mode">--</div></div>
+                    <div class="tile"><div class="tile-label">Running permit</div><div class="tile-value" id="v-permit">--</div></div>
+                    <div class="tile"><div class="tile-label">Motion</div><div class="tile-value" id="v-moving">--</div></div>
+                    <div class="tile"><div class="tile-label">Control</div><div class="tile-value" id="v-manual">--</div></div>
+                </div>
+                <div class="alarm-box" id="v-alarms">No active alarm.</div>
 
-            <div class="card-title section-gap">Joint angles (physical)</div>
-            <div class="tiles tiles-4">
-                <div class="tile"><div class="tile-label">1 Base</div><div class="tile-value"><span id="v-j1">--</span><span class="tile-unit">&deg;</span></div></div>
-                <div class="tile"><div class="tile-label">2 Shoulder</div><div class="tile-value"><span id="v-j2">--</span><span class="tile-unit">&deg;</span></div></div>
-                <div class="tile"><div class="tile-label">3 Elbow</div><div class="tile-value"><span id="v-j3">--</span><span class="tile-unit">&deg;</span></div></div>
-                <div class="tile"><div class="tile-label">4 Wrist</div><div class="tile-value"><span id="v-j4">--</span><span class="tile-unit">&deg;</span></div></div>
-            </div>
-
-            <!-- Joystick input, 4-DOF build only -->
-            <div id="joystick-block" hidden>
-                <div class="card-title section-gap">Joystick input <span id="badge-sw" class="badge badge-secondary">SW released</span></div>
-                <div class="joy-layout">
-                    <div class="joy-pad" title="Processed stick position: up = +X (forward), right = +Y (side)">
-                        <div id="joy-dot" class="joy-dot"></div>
-                    </div>
-                    <div class="tiles joy-tiles">
-                        <div class="tile">
-                            <div class="tile-label">X processed (-1 to +1)</div>
-                            <div class="tile-value" id="v-joy-x">--</div>
-                            <div class="tile-label joy-raw">raw <span id="v-joy-rawx">--</span> / centre <span id="v-joy-cx">--</span></div>
-                        </div>
-                        <div class="tile">
-                            <div class="tile-label">Y processed (-1 to +1)</div>
-                            <div class="tile-value" id="v-joy-y">--</div>
-                            <div class="tile-label joy-raw">raw <span id="v-joy-rawy">--</span> / centre <span id="v-joy-cy">--</span></div>
-                        </div>
+                <!-- Sorting build only -->
+                <div id="sequence-block" hidden>
+                    <div class="card-title section-gap">Sorting</div>
+                    <div class="tiles">
+                        <div class="tile"><div class="tile-label">Part at dock</div><div class="tile-value small" id="v-part">--</div></div>
+                        <div class="tile"><div class="tile-label">Conveyor</div><div class="tile-value small" id="v-conv">--</div></div>
+                        <div class="tile"><div class="tile-label">Sorted / manual</div><div class="tile-value small" id="v-sorted">--</div></div>
+                        <div class="tile"><div class="tile-label">Last part</div><div class="tile-value small" id="v-last-part">--</div></div>
                     </div>
                 </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- Control -->
-        <section class="card">
-            <div class="card-title">Control</div>
-            <div class="row">
-                <button id="btn-permit-on" class="btn btn-success need-conn">Permit ON</button>
-                <button id="btn-permit-off" class="btn btn-secondary need-conn">Permit OFF</button>
-                <button id="btn-home" class="btn btn-secondary need-conn">Home</button>
-                <button id="btn-stop" class="btn btn-danger need-conn">Stop</button>
-            </div>
+            <section class="card">
+                <div class="card-title">Arm position</div>
+                <div class="tiles tiles-3">
+                    <div class="tile"><div class="tile-label">X forward</div><div class="tile-value"><span id="v-x">--</span><span class="tile-unit">mm</span></div></div>
+                    <div class="tile"><div class="tile-label">Y side</div><div class="tile-value"><span id="v-y">--</span><span class="tile-unit">mm</span></div></div>
+                    <div class="tile"><div class="tile-label">Z up</div><div class="tile-value"><span id="v-z">--</span><span class="tile-unit">mm</span></div></div>
+                </div>
+                <div class="card-title section-gap">Joint angles (physical)</div>
+                <div class="tiles tiles-4">
+                    <div class="tile"><div class="tile-label">1 Base</div><div class="tile-value"><span id="v-j1">--</span><span class="tile-unit">&deg;</span></div></div>
+                    <div class="tile"><div class="tile-label">2 Shoulder</div><div class="tile-value"><span id="v-j2">--</span><span class="tile-unit">&deg;</span></div></div>
+                    <div class="tile"><div class="tile-label">3 Elbow</div><div class="tile-value"><span id="v-j3">--</span><span class="tile-unit">&deg;</span></div></div>
+                    <div class="tile"><div class="tile-label">4 Wrist</div><div class="tile-value"><span id="v-j4">--</span><span class="tile-unit">&deg;</span></div></div>
+                </div>
+            </section>
 
-            <div class="card-title section-gap">Move TCP (mm)</div>
-            <div class="row">
-                <input id="in-x" class="field num" type="number" step="1" value="186" aria-label="X">
-                <input id="in-y" class="field num" type="number" step="1" value="0" aria-label="Y">
-                <input id="in-z" class="field num" type="number" step="1" value="47" aria-label="Z">
-                <button id="btn-xyz" class="btn btn-primary need-conn">Go</button>
-                <button id="btn-xyz-copy" class="btn btn-secondary" title="Copy the current position into the fields">Use current</button>
-            </div>
+            <section class="card">
+                <div class="card-title">Sensors</div>
+                <div class="tiles" id="tile-distance-row">
+                    <div class="tile" id="tile-distance"><div class="tile-label">Obstacle distance</div><div class="tile-value" id="v-distance">--</div></div>
+                </div>
+                <div id="joystick-block" hidden>
+                    <div class="card-title section-gap">Joystick <span id="badge-sw" class="badge badge-secondary">SW released</span></div>
+                    <div class="joy-layout">
+                        <div class="joy-pad" title="Processed stick position: up = +X (forward), right = +Y (side)">
+                            <div id="joy-dot" class="joy-dot"></div>
+                        </div>
+                        <div class="tiles joy-tiles">
+                            <div class="tile">
+                                <div class="tile-label">X processed (-1 to +1)</div>
+                                <div class="tile-value" id="v-joy-x">--</div>
+                                <div class="tile-label joy-raw">raw <span id="v-joy-rawx">--</span> / centre <span id="v-joy-cx">--</span></div>
+                            </div>
+                            <div class="tile">
+                                <div class="tile-label">Y processed (-1 to +1)</div>
+                                <div class="tile-value" id="v-joy-y">--</div>
+                                <div class="tile-label joy-raw">raw <span id="v-joy-rawy">--</span> / centre <span id="v-joy-cy">--</span></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="hint">Hold SW 1 s: manual mode on / off. Click in manual mode: gripper open / close (sorting).</div>
+                </div>
+            </section>
+        </div>
 
-            <div class="card-title section-gap">
-                Jog joints
-                <select id="sel-step" class="field" style="flex:0 0 auto; padding:3px 6px; font-size:12px;" aria-label="Jog step">
-                    <option value="1">1&deg;</option>
-                    <option value="5" selected>5&deg;</option>
-                    <option value="10">10&deg;</option>
-                </select>
-            </div>
-            <div id="joint-rows"></div>
-            <div class="hint">Serial moves work without the running permit. They are refused in manual mode, while an HTTP command is running, and (joints 1 to 3) while the obstacle alarm is active.</div>
-        </section>
+        <!-- ============ Column 2: Operate (commands) ============ -->
+        <div class="column">
+            <div class="col-title">Operate</div>
 
-        <!-- Network + configuration -->
-        <section class="card">
-            <div class="card-title">Network <span id="badge-wifi" class="badge badge-secondary">--</span></div>
-            <div class="tiles">
-                <div class="tile"><div class="tile-label">Wi-Fi network</div><div class="tile-value small" id="v-ssid">--</div></div>
-                <div class="tile"><div class="tile-label">ESP32 IP address</div><div class="tile-value small" id="v-ip">--</div></div>
-                <div class="tile"><div class="tile-label">Signal</div><div class="tile-value small" id="v-rssi">--</div></div>
-                <div class="tile"><div class="tile-label">Gateway (SCADA)</div><div class="tile-value small" id="v-gw">--</div></div>
-            </div>
+            <section class="card">
+                <div class="card-title">Run</div>
+                <div class="row">
+                    <button id="btn-permit-on" class="btn btn-success need-conn">Permit ON</button>
+                    <button id="btn-permit-off" class="btn btn-secondary need-conn">Permit OFF</button>
+                    <button id="btn-start" class="btn btn-primary need-conn" hidden title="IDLE -> AUTO, same as /controller/start">Start AUTO</button>
+                    <button id="btn-stop" class="btn btn-danger need-conn" title="Stops the motion; during AUTO or the recovery it is a STOP (permit 0)">Stop</button>
+                </div>
+                <div class="hint" id="run-hint">Permit ON: STOP -> (open gripper, home) -> IDLE. Start AUTO needs IDLE. Permit OFF or any alarm: STOP.</div>
+            </section>
 
-            <div class="card-title section-gap">Configuration <span id="badge-pending" class="badge badge-warning" hidden>Reboot to apply</span></div>
-            <div class="row"><label for="cfg-ssid">Wi-Fi name</label><input id="cfg-ssid" class="field" type="text" maxlength="32" autocomplete="off"></div>
-            <div class="row">
-                <label for="cfg-pass">Wi-Fi password</label>
-                <input id="cfg-pass" class="field" type="password" maxlength="63" autocomplete="new-password" placeholder="leave blank to keep">
-                <button id="btn-show-pass" class="btn btn-secondary" type="button">Show</button>
-            </div>
-            <div class="row"><label for="cfg-gwhost">Gateway host</label><input id="cfg-gwhost" class="field" type="text" maxlength="63" autocomplete="off"></div>
-            <div class="row"><label for="cfg-gwport">Gateway port</label><input id="cfg-gwport" class="field num" type="number" min="1" max="65535"></div>
-            <div class="row">
-                <button id="btn-save" class="btn btn-primary need-conn">Save to board</button>
-                <button id="btn-reboot" class="btn btn-secondary need-conn">Reboot</button>
-                <button id="btn-reload-cfg" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
-            </div>
-            <div class="hint" id="cfg-hint">Settings are stored in the ESP32's flash and used from the next boot. The password is never read back from the board.</div>
-        </section>
+            <section class="card">
+                <div class="card-title">
+                    Jog
+                    <select id="sel-step" class="field" style="flex:0 0 auto; padding:3px 6px; font-size:12px;" aria-label="Jog step">
+                        <option value="1">step 1&deg;</option>
+                        <option value="5" selected>step 5&deg;</option>
+                        <option value="10">step 10&deg;</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <span class="joint-name">TCP X Y Z<br><span class="joint-range">mm</span></span>
+                    <input id="in-x" class="field num" type="number" step="1" value="186" aria-label="X">
+                    <input id="in-y" class="field num" type="number" step="1" value="0" aria-label="Y">
+                    <input id="in-z" class="field num" type="number" step="1" value="47" aria-label="Z">
+                </div>
+                <div class="row">
+                    <span class="joint-name"></span>
+                    <button id="btn-xyz" class="btn btn-primary need-conn">Go</button>
+                    <button id="btn-xyz-copy" class="btn btn-secondary" title="Copy the current position into the fields">Use current</button>
+                    <button id="btn-home" class="btn btn-secondary need-conn">Home</button>
+                </div>
+                <div id="joint-rows" class="section-gap"></div>
+                <div class="hint" id="jog-hint">Serial moves work without the running permit. They are refused in manual mode, while an HTTP command is running, and (joints 1 to 3) while the obstacle alarm is active.</div>
+            </section>
 
-        <section class="card">
-            <div class="card-title">SCADA endpoints <span id="badge-ep-pending" class="badge badge-warning" hidden>Reboot to apply</span></div>
-            <div class="row"><label for="ep-status">Status path</label><input id="ep-status" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
-            <div class="hint url-preview" id="ep-status-url">--</div>
-            <div class="row section-gap"><label for="ep-alarm">Alarm path</label><input id="ep-alarm" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
-            <div class="hint url-preview" id="ep-alarm-url">--</div>
-            <div class="row section-gap">
-                <button id="btn-ep-save" class="btn btn-primary need-conn">Save to board</button>
-                <button id="btn-ep-default" class="btn btn-secondary need-conn" title="Forget the stored paths and use the defaults built into the firmware">Default</button>
-                <button id="btn-ep-reload" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
-            </div>
-            <div class="hint" id="ep-hint">Where the status and alarm reports are POSTed on the SCADA receiver. Host and port come from the Network card. Used from the next boot.</div>
-        </section>
+            <!-- Gripper, sorting build only -->
+            <section class="card" id="gripper-card" hidden>
+                <div class="card-title">Gripper <span id="badge-grip" class="badge badge-secondary">--</span></div>
+                <div class="tiles tiles-3">
+                    <div class="tile"><div class="tile-label">Servo angle now</div><div class="tile-value"><span id="v-grip-angle">--</span><span class="tile-unit">&deg;</span></div></div>
+                    <div class="tile"><div class="tile-label">Target</div><div class="tile-value"><span id="v-grip-target">--</span><span class="tile-unit">&deg;</span></div></div>
+                    <div class="tile"><div class="tile-label">TCP Z offset</div><div class="tile-value"><span id="v-grip-tcp">--</span><span class="tile-unit">mm</span></div></div>
+                </div>
+                <div class="row section-gap">
+                    <button id="btn-grip-open" class="btn btn-success need-conn">Open</button>
+                    <button id="btn-grip-close" class="btn btn-primary need-conn">Close</button>
+                    <button id="btn-grip-off" class="btn btn-secondary need-conn" title="Switch the servo PWM off: the servo goes limp and drops a held part">Off (limp)</button>
+                </div>
+                <div class="row">
+                    <span class="joint-name">Servo angle<br><span class="joint-range" id="grip-range">--</span></span>
+                    <button id="btn-grip-minus" class="btn btn-secondary btn-jog need-conn" aria-label="Gripper minus">&minus;</button>
+                    <input id="in-grip" class="field num" type="number" step="1" aria-label="Gripper servo angle">
+                    <button id="btn-grip-plus" class="btn btn-secondary btn-jog need-conn" aria-label="Gripper plus">+</button>
+                    <button id="btn-grip-go" class="btn btn-primary need-conn">Go</button>
+                </div>
+                <div class="row">
+                    <input id="rng-grip" type="range" min="90" max="180" step="1" style="flex:1" class="need-conn" aria-label="Gripper servo angle slider">
+                </div>
+                <div class="hint">IDLE only. Use it to find the open / closed angles, then store them under Configure &rsaquo; Mechanics. The jog step is the one of Jog.</div>
+            </section>
+
+            <section class="card" id="conveyor-card" hidden>
+                <div class="card-title">Conveyor <span id="badge-conv" class="badge badge-secondary">--</span></div>
+                <div class="row">
+                    <span class="joint-name">Jog distance<br><span class="joint-range" id="conv-range">1 to 470 mm</span></span>
+                    <select id="sel-conv-step" class="field" style="flex:0 0 auto; padding:3px 6px; font-size:12px;" aria-label="Conveyor jog distance">
+                        <option value="5">5 mm</option>
+                        <option value="10">10 mm</option>
+                        <option value="50" selected>50 mm</option>
+                        <option value="100">100 mm</option>
+                        <option value="470">470 mm (full belt)</option>
+                    </select>
+                </div>
+                <div class="row">
+                    <span class="joint-name">Custom</span>
+                    <input id="in-conv" class="field num" type="number" min="1" max="470" step="1" placeholder="mm" aria-label="Conveyor custom distance">
+                    <span class="hint" style="margin:0">blank = use the jog distance</span>
+                </div>
+                <div class="row section-gap">
+                    <button id="btn-conv-back" class="btn btn-secondary need-conn" aria-label="Conveyor backward">&#9664; Backward</button>
+                    <button id="btn-conv-stop" class="btn btn-danger need-conn">Stop belt</button>
+                    <button id="btn-conv-fwd" class="btn btn-primary need-conn" aria-label="Conveyor forward">Forward &#9654;</button>
+                </div>
+                <div class="hint">IDLE only, refused while a command runs (same rules as move-conveyor). Stop belt stops only the conveyor; the machine mode does not change.</div>
+            </section>
+        </div>
+
+        <!-- ============ Column 3: Configure (stored on the board) ============ -->
+        <div class="column">
+            <div class="col-title">Configure <span class="col-sub">stored in flash, applied at once</span></div>
+
+            <section class="card">
+                <div class="card-title">Communication <span id="badge-wifi" class="badge badge-secondary">--</span></div>
+                <div class="tiles">
+                    <div class="tile"><div class="tile-label">ESP32 IP address</div><div class="tile-value small" id="v-ip">--</div></div>
+                    <div class="tile"><div class="tile-label">Signal</div><div class="tile-value small" id="v-rssi">--</div></div>
+                </div>
+
+                <div class="sub-title">Wi-Fi <span class="sub-note" id="v-ssid">--</span></div>
+                <div class="row"><label for="cfg-ssid">Name</label><input id="cfg-ssid" class="field" type="text" maxlength="32" autocomplete="off"></div>
+                <div class="row">
+                    <label for="cfg-pass">Password</label>
+                    <input id="cfg-pass" class="field" type="password" maxlength="63" autocomplete="new-password" placeholder="leave blank to keep">
+                    <button id="btn-show-pass" class="btn btn-secondary" type="button">Show</button>
+                </div>
+                <div class="row">
+                    <label></label>
+                    <button id="btn-save" class="btn btn-primary need-conn">Save Wi-Fi</button>
+                    <button id="btn-reload-cfg" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
+                </div>
+                <div class="hint" id="cfg-hint">The board reconnects with the new network 1.5 s after saving. The password is never read back.</div>
+
+                <div class="sub-title">SCADA receiver <span class="sub-note" id="v-gw">--</span></div>
+                <div class="row"><label for="cfg-gwhost">Host</label><input id="cfg-gwhost" class="field" type="text" maxlength="63" autocomplete="off"></div>
+                <div class="row"><label for="cfg-gwport">Port</label><input id="cfg-gwport" class="field num" type="number" min="1" max="65535"></div>
+                <div class="row"><label for="ep-status">Status path</label><input id="ep-status" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
+                <div class="hint url-preview" id="ep-status-url">--</div>
+                <div class="row"><label for="ep-alarm">Alarm path</label><input id="ep-alarm" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
+                <div class="hint url-preview" id="ep-alarm-url">--</div>
+                <div id="ep-result-block" hidden>
+                    <div class="row"><label for="ep-result">Result path</label><input id="ep-result" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
+                    <div class="hint url-preview" id="ep-result-url">--</div>
+                </div>
+                <div class="row section-gap">
+                    <label></label>
+                    <button id="btn-ep-save" class="btn btn-primary need-conn">Save SCADA</button>
+                    <button id="btn-ep-default" class="btn btn-secondary need-conn" title="Forget the stored paths and use the defaults built into the firmware">Default paths</button>
+                    <button id="btn-ep-reload" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
+                    <button id="btn-ep-test" class="btn btn-secondary need-conn" title="Send one sorting result report with example values to the path in use now" hidden>Send test result</button>
+                </div>
+                <div class="hint" id="ep-hint">Reports switch to the new receiver at once; the current status and active alarms are sent to it again.</div>
+
+                <!-- Sorting build only -->
+                <div id="vision-block" hidden>
+                    <div class="sub-title">Vision phone (3.1)</div>
+                    <div class="row"><label for="prm-vhost">Host</label><input id="prm-vhost" class="field prm" type="text" maxlength="63" spellcheck="false"></div>
+                    <div class="row"><label for="prm-vport">Port</label><input id="prm-vport" class="field num prm" type="number" min="1" max="65535"><label for="prm-vtimeout" style="width:auto">Timeout</label><input id="prm-vtimeout" class="field num prm" type="number" step="500"><span class="tile-unit">ms</span></div>
+                    <div class="row"><label for="prm-vpath">Path</label><input id="prm-vpath" class="field prm" type="text" maxlength="100" spellcheck="false"></div>
+                    <div class="row"><label></label><button id="btn-prm-vision" class="btn btn-primary need-conn">Save vision</button></div>
+
+                    <div class="sub-title">Serial port <span id="badge-prm-baud" class="badge badge-warning" hidden>Reboot to apply</span></div>
+                    <div class="row"><label for="prm-baud">Baud rate</label>
+                        <select id="prm-baud" class="field prm" style="flex:0 0 auto">
+                            <option>9600</option><option>19200</option><option>38400</option><option>57600</option>
+                            <option>115200</option><option>230400</option><option>460800</option><option>921600</option>
+                        </select>
+                        <button id="btn-prm-baud" class="btn btn-primary need-conn">Save</button>
+                    </div>
+                    <div class="hint">The only setting that needs a reboot: then pick the same rate next to Connect.</div>
+                </div>
+
+                <div class="row section-gap">
+                    <label></label>
+                    <button id="btn-reboot" class="btn btn-secondary need-conn">Reboot board</button>
+                </div>
+            </section>
+
+            <!-- Mechanics, sorting build only -->
+            <section class="card" id="params-card" hidden>
+                <div class="card-title">Mechanics</div>
+                <div class="sub-title">Gripper angles (servo &deg;)</div>
+                <div class="row"><label for="prm-gopen">Open</label><input id="prm-gopen" class="field num prm" type="number" step="1"><label for="prm-gclose" style="width:auto">Closed</label><input id="prm-gclose" class="field num prm" type="number" step="1"><button id="btn-prm-grip" class="btn btn-primary need-conn">Save</button></div>
+
+                <div class="sub-title">Joint soft limits (physical &deg;) <span class="sub-note">min / max</span></div>
+                <div id="prm-limit-rows"></div>
+
+                <div class="sub-title">Home pose (physical &deg;)</div>
+                <div class="row">
+                    <span class="joint-name">Joints 1 to 4</span>
+                    <input id="prm-home-0" class="field num prm" type="number" step="0.1" aria-label="Home joint 1">
+                    <input id="prm-home-1" class="field num prm" type="number" step="0.1" aria-label="Home joint 2">
+                </div>
+                <div class="row">
+                    <span class="joint-name"></span>
+                    <input id="prm-home-2" class="field num prm" type="number" step="0.1" aria-label="Home joint 3">
+                    <input id="prm-home-3" class="field num prm" type="number" step="0.1" aria-label="Home joint 4">
+                </div>
+                <div class="row">
+                    <span class="joint-name"></span>
+                    <button id="btn-prm-home" class="btn btn-primary need-conn">Save</button>
+                    <button id="btn-prm-home-here" class="btn btn-secondary need-conn" title="Store the current joint angles as home">Use current pose</button>
+                </div>
+
+                <div class="sub-title">Sequence</div>
+                <div class="row"><label for="prm-approach">Approach height</label><input id="prm-approach" class="field num prm" type="number" step="1"><span class="tile-unit">mm</span><button id="btn-prm-approach" class="btn btn-primary need-conn">Save</button></div>
+                <div class="row"><label for="prm-feed">Feed max</label><input id="prm-feed" class="field num prm" type="number" step="10"><span class="tile-unit">mm</span><button id="btn-prm-feed" class="btn btn-primary need-conn">Save</button></div>
+
+                <div class="row section-gap">
+                    <label></label>
+                    <button id="btn-prm-reload" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
+                    <button id="btn-prm-default" class="btn btn-secondary need-conn" title="Forget every stored engineering parameter (vision, baud, mechanics)">Defaults</button>
+                </div>
+                <div class="hint" id="prm-hint">Changed only in IDLE or STOP.</div>
+            </section>
+        </div>
     </main>
 
     <div class="terminal">

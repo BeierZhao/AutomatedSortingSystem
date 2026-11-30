@@ -4,13 +4,13 @@ Nov 11, 2026 · @Leeky
 
 ## 1. Overview
 
-The system has 13 interfaces across three subsystems. Each interface is listed with its inputs, outputs, behaviour and the data types it uses.
+The system has 14 interfaces across three subsystems. Each interface is listed with its inputs, outputs, behaviour and the data types it uses.
 
 | Subsystem | Role | Interfaces |
 | --- | --- | --- |
 | SCADA/HMI | Shows the process state, alarms and sorting results to the operator | 3 |
 | Vision | Reads the part labels and, optionally, locates the part on the conveyor | 2 |
-| Controller | Drives the robot arm and the conveyor, and stores the position config | 8 |
+| Controller | Drives the robot arm and the conveyor, and stores the position config | 9 |
 
 **Conventions**
 
@@ -207,6 +207,16 @@ See section 5 for an example config.
 | --- | --- |
 | `0` or greater | Distance to the nearest obstacle, in mm |
 | `-1` | No echo was received, so nothing is in range |
+
+### 4.9 start[ ]
+
+| Field | Value |
+| --- | --- |
+| Input | `start` (bool): `true` = start the automatic sequence |
+| Output | `void` |
+| Behaviour | Starts the automatic sorting sequence (AUTO). Same shape as **set running permit** (4.5). Accepted only while the machine is idle (permit given, not in AUTO or manual); otherwise ignored. AUTO sorts parts one after another and ends by itself (back to idle) when the conveyor has run its configured feed distance without a new part. |
+
+**Machine modes.** Stop (permit `false`, nothing moves; entered at power-up, on permit `false` and on any alarm, which forces the permit to `false`), idle (permit `true`; the HMI may send 4.1 to 4.4), AUTO (started by 4.9; 4.2 to 4.4 are `"rejected"`, 4.1 is refused) and manual (joystick; clears the permit, ends in stop). A permit `true` is refused while an alarm condition is still present. The controller's engineering parameters (limits, home pose, gripper angles, network) are set on its serial console, not through these interfaces.
 
 ## 5. Example position config
 

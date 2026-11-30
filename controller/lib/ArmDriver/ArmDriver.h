@@ -44,6 +44,11 @@ public:
     // outside the limits.
     bool streamTo(const arm::JointAngles &target);
 
+    // Replaces the joint limits and the home pose at run time (engineering
+    // parameters). The servo mapping and the speeds are not changed. A
+    // running command carries on toward its target.
+    void updateLimitsAndHome(const arm::ArmConfig &cfg);
+
     // Freezes the arm at its current interpolated position. A pending
     // command is aborted and its callback runs before stop() returns.
     void stop();

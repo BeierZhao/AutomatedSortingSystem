@@ -18,9 +18,18 @@ const char *opResultText(OpResult r) {
     }
 }
 
-void ArmMachine::begin(const ArmConfig &cfg, bool wristFollowsTravel) {
+const char *machineModeText(MachineMode m) {
+    switch (m) {
+        case MachineMode::kIdle: return "idle";
+        case MachineMode::kAuto: return "auto";
+        case MachineMode::kManual: return "manual";
+        default: return "stop";
+    }
+}
+
+void ArmMachine::begin(const ArmConfig &cfg, const MachineOptions &opts) {
     cfg_ = cfg;
-    wristFollowsTravel_ = wristFollowsTravel;
+    opts_ = opts;
     mutex_ = xSemaphoreCreateMutex();
 }
 
@@ -37,13 +46,33 @@ bool ArmMachine::movesTcp(const JointAngles &from, const JointAngles &to) const 
     return false;
 }
 
-// ---------------- Remote commands ----------------
+bool ArmMachine::commandRunning() {
+    return driver_.commandPending() || (aux_ && aux_->busy());
+}
 
-OpResult ArmMachine::setArmPosition(float x, float y, float z, DoneFn done) {
-    Lock lock(mutex_);
-    if (manual_ || !permit_ || tcpBlocked_ || driver_.commandPending()) {
-        return OpResult::kRejected;
-    }
+void ArmMachine::stopAll() {
+    driver_.stop();
+    if (aux_) aux_->stop();
+}
+
+bool ArmMachine::idleLocked() const {
+    return permit_ && !manual_ && !auto_ && !recovering_;
+}
+
+bool ArmMachine::sequenceLocked(bool recovery) const {
+    return permit_ && !manual_ && (recovery ? recovering_ : auto_);
+}
+
+void ArmMachine::enterStopLocked(bool forceReport) {
+    permit_ = false;
+    auto_ = false;
+    recovering_ = false;
+    stopAll();  // a running command is answered "rejected"
+    setStatus(status_text::kStop, forceReport);
+}
+
+OpResult ArmMachine::armMoveLocked(float x, float y, float z, DoneFn done) {
+    if (tcpBlocked_ || commandRunning()) return OpResult::kRejected;
 
     const JointAngles now = driver_.current();
     JointAngles target;
@@ -55,7 +84,7 @@ OpResult ArmMachine::setArmPosition(float x, float y, float z, DoneFn done) {
     // move has no such direction, so the wrist stays where it is.
     float heading = 0.0f;
     const float *headingPtr = nullptr;
-    if (wristFollowsTravel_) {
+    if (opts_.wristFollowsTravel) {
         const Pose from = forwardKinematics(cfg_, now);
         const float dx = x - from.x;
         const float dy = y - from.y;
@@ -74,9 +103,27 @@ OpResult ArmMachine::setArmPosition(float x, float y, float z, DoneFn done) {
     return started ? OpResult::kPending : OpResult::kRejected;
 }
 
+OpResult ArmMachine::jointsMoveLocked(const JointAngles &target, DoneFn done) {
+    if (commandRunning()) return OpResult::kRejected;
+    if (checkJoints(cfg_, target) != kIkOk) return OpResult::kInvalid;
+    if (tcpBlocked_ && movesTcp(driver_.current(), target)) return OpResult::kRejected;
+    const bool started = driver_.startMove(target, [done](bool completed) {
+        if (done) done(completed ? OpResult::kSuccess : OpResult::kRejected);
+    });
+    return started ? OpResult::kPending : OpResult::kRejected;
+}
+
+// ---------------- Remote commands ----------------
+
+OpResult ArmMachine::setArmPosition(float x, float y, float z, DoneFn done) {
+    Lock lock(mutex_);
+    if (!idleLocked()) return OpResult::kRejected;
+    return armMoveLocked(x, y, z, std::move(done));
+}
+
 OpResult ArmMachine::setJointPosition(int jointNumber, float angle, DoneFn done) {
     Lock lock(mutex_);
-    if (manual_ || !permit_ || driver_.commandPending()) return OpResult::kRejected;
+    if (!idleLocked() || commandRunning()) return OpResult::kRejected;
 
     const int joint = jointNumber - 1;
     // Assumption: a joint number that does not exist is "invalid".
@@ -86,22 +133,91 @@ OpResult ArmMachine::setJointPosition(int jointNumber, float angle, DoneFn done)
 
     JointAngles target = driver_.current();
     target.q[joint] = angle;
-    const bool started = driver_.startMove(target, [done](bool completed) {
-        if (done) done(completed ? OpResult::kSuccess : OpResult::kRejected);
-    });
-    return started ? OpResult::kPending : OpResult::kRejected;
+    return jointsMoveLocked(target, std::move(done));
 }
 
 void ArmMachine::setRunningPermit(bool permit) {
     Lock lock(mutex_);
-    if (manual_) return;  // no effect in manual mode
-    permit_ = permit;
-    if (permit) {
-        setStatus(status_text::kIdle);
-    } else {
-        driver_.stop();  // a running command is answered "rejected"
-        setStatus(status_text::kStop);
+    if (manual_) return;  // the permit is 0 in manual mode and stays so
+    if (!permit) {
+        enterStopLocked(false);
+        return;
     }
+    if (permit_) return;  // already IDLE, AUTO or recovering
+    if (permitGuard_ && !permitGuard_()) {
+        // An alarm is still active: the permit is reset at once.
+        setStatus(status_text::kStop, true);
+        return;
+    }
+    permit_ = true;
+    if (recoverFn_) {
+        recovering_ = true;  // status stays "stop" until finishRecovery()
+        recoverFn_();
+    } else {
+        setStatus(status_text::kIdle);
+    }
+}
+
+OpResult ArmMachine::startAux(const std::function<bool()> &start) {
+    Lock lock(mutex_);
+    if (!aux_ || !idleLocked() || commandRunning()) return OpResult::kRejected;
+    return start() ? OpResult::kPending : OpResult::kRejected;
+}
+
+// ---------------- Automatic sequence ----------------
+
+bool ArmMachine::startAuto() {
+    Lock lock(mutex_);
+    if (!idleLocked() || commandRunning()) return false;
+    auto_ = true;
+    return true;
+}
+
+void ArmMachine::endAuto() {
+    Lock lock(mutex_);
+    if (!auto_) return;
+    auto_ = false;
+    setStatus(status_text::kIdle);
+}
+
+void ArmMachine::finishRecovery() {
+    Lock lock(mutex_);
+    if (!recovering_) return;
+    recovering_ = false;
+    setStatus(status_text::kIdle);
+}
+
+bool ArmMachine::autoActive() {
+    Lock lock(mutex_);
+    return sequenceLocked(false);
+}
+
+bool ArmMachine::recoveryActive() {
+    Lock lock(mutex_);
+    return sequenceLocked(true);
+}
+
+void ArmMachine::setAutoStatus(const char *status) {
+    Lock lock(mutex_);
+    if (auto_ && permit_ && !manual_) setStatus(status);
+}
+
+OpResult ArmMachine::autoMoveTo(float x, float y, float z, DoneFn done) {
+    Lock lock(mutex_);
+    if (!sequenceLocked(false)) return OpResult::kRejected;
+    return armMoveLocked(x, y, z, std::move(done));
+}
+
+OpResult ArmMachine::autoMoveJoints(const JointAngles &target, DoneFn done, bool recovery) {
+    Lock lock(mutex_);
+    if (!sequenceLocked(recovery)) return OpResult::kRejected;
+    return jointsMoveLocked(target, std::move(done));
+}
+
+OpResult ArmMachine::autoStartAux(const std::function<bool()> &start) {
+    Lock lock(mutex_);
+    if (!aux_ || !sequenceLocked(false) || commandRunning()) return OpResult::kRejected;
+    return start() ? OpResult::kPending : OpResult::kRejected;
 }
 
 // ---------------- Read-back ----------------
@@ -113,6 +229,18 @@ JointAngles ArmMachine::currentJoints() { return driver_.current(); }
 const char *ArmMachine::status() {
     Lock lock(mutex_);
     return status_;
+}
+
+MachineMode ArmMachine::mode() {
+    Lock lock(mutex_);
+    if (manual_) return MachineMode::kManual;
+    if (!permit_ || recovering_) return MachineMode::kStop;
+    return auto_ ? MachineMode::kAuto : MachineMode::kIdle;
+}
+
+bool ArmMachine::recovering() {
+    Lock lock(mutex_);
+    return recovering_;
 }
 
 bool ArmMachine::permit() {
@@ -130,17 +258,81 @@ bool ArmMachine::tcpBlocked() {
     return tcpBlocked_;
 }
 
+bool ArmMachine::manualTcpBlocked() {
+    Lock lock(mutex_);
+    return tcpBlocked_ && !opts_.manualIgnoresInterlocks;
+}
+
+// ---------------- Engineering parameters ----------------
+
+namespace {
+// Sets one joint's limits in `c`. The limits must map to servo commands of
+// 0 to 180.
+const char *applyLimits(ArmConfig &c, int joint, float physMin, float physMax) {
+    if (joint < 0 || joint >= kJointCount) return "joint must be 1 to 4";
+    if (!(physMin < physMax)) return "min must be below max";
+    const float s1 = physToServo(c, joint, physMin);
+    const float s2 = physToServo(c, joint, physMax);
+    const float sLo = fminf(s1, s2), sHi = fmaxf(s1, s2);
+    if (sLo < 0.0f || sHi > 180.0f) return "limits map outside servo 0 to 180";
+    JointConfig &jc = c.joint[joint];
+    jc.physMin = physMin;
+    jc.physMax = physMax;
+    jc.servoMin = sLo;
+    jc.servoMax = sHi;
+    return nullptr;
+}
+}  // namespace
+
+const char *ArmMachine::setJointLimits(int joint, float physMin, float physMax) {
+    Lock lock(mutex_);
+    ArmConfig c = cfg_;
+    if (const char *err = applyLimits(c, joint, physMin, physMax)) return err;
+    if (c.home.q[joint] < physMin || c.home.q[joint] > physMax) {
+        return "home is outside the new limits, change HOME first";
+    }
+    cfg_ = c;
+    driver_.updateLimitsAndHome(cfg_);
+    return nullptr;
+}
+
+const char *ArmMachine::setArmParams(const float physMin[kJointCount],
+                                     const float physMax[kJointCount], const JointAngles &home) {
+    Lock lock(mutex_);
+    ArmConfig c = cfg_;
+    for (int j = 0; j < kJointCount; j++) {
+        if (const char *err = applyLimits(c, j, physMin[j], physMax[j])) return err;
+    }
+    if (checkJoints(c, home) != kIkOk) return "home is outside the joint limits";
+    c.home = home;
+    cfg_ = c;
+    driver_.updateLimitsAndHome(cfg_);
+    return nullptr;
+}
+
+const char *ArmMachine::setHome(const JointAngles &home) {
+    Lock lock(mutex_);
+    if (checkJoints(cfg_, home) != kIkOk) return "home is outside the joint limits";
+    cfg_.home = home;
+    driver_.updateLimitsAndHome(cfg_);
+    return nullptr;
+}
+
 // ---------------- Local inputs ----------------
 
 void ArmMachine::toggleManual() {
     Lock lock(mutex_);
-    driver_.stop();
+    stopAll();
+    // The permit is 0 in manual mode and after it, so the machine ends in
+    // STOP.
+    permit_ = false;
+    auto_ = false;
+    recovering_ = false;
     if (!manual_) {
         manual_ = true;
         setStatus(status_text::kManual);
     } else {
         manual_ = false;
-        permit_ = false;
         setStatus(status_text::kStop);
     }
 }
@@ -148,16 +340,20 @@ void ArmMachine::toggleManual() {
 bool ArmMachine::manualStreamTo(const JointAngles &target) {
     Lock lock(mutex_);
     if (!manual_) return false;
-    if (tcpBlocked_ && movesTcp(driver_.current(), target)) return false;
+    if (tcpBlocked_ && !opts_.manualIgnoresInterlocks && movesTcp(driver_.current(), target)) {
+        return false;
+    }
     return driver_.streamTo(target);
 }
 
 void ArmMachine::obstacleStop() {
     Lock lock(mutex_);
-    driver_.stop();
-    if (manual_) return;  // status stays "manual"
-    permit_ = false;
-    setStatus(status_text::kStop, true);
+    if (manual_) {
+        // Status stays "manual".
+        if (!opts_.manualIgnoresInterlocks) stopAll();
+        return;
+    }
+    enterStopLocked(true);
 }
 
 void ArmMachine::setTcpBlocked(bool blocked) {
@@ -170,12 +366,19 @@ void ArmMachine::setTcpBlocked(bool blocked) {
 OpResult ArmMachine::consoleJogTo(const JointAngles &target) {
     Lock lock(mutex_);
     if (checkJoints(cfg_, target) != kIkOk) return OpResult::kInvalid;
-    if (manual_ || driver_.commandPending()) return OpResult::kRejected;
+    if (manual_ || commandRunning()) return OpResult::kRejected;
+    if (opts_.consoleJogOnlyInIdle && !idleLocked()) return OpResult::kRejected;
     if (tcpBlocked_ && movesTcp(driver_.current(), target)) return OpResult::kRejected;
     return driver_.streamTo(target) ? OpResult::kSuccess : OpResult::kRejected;
 }
 
 void ArmMachine::consoleStop() {
     Lock lock(mutex_);
-    driver_.stop();
+    // Stopping the sequence or the recovery halfway leaves the machine in
+    // no defined step, so that is a STOP.
+    if (auto_ || recovering_) {
+        enterStopLocked(true);
+    } else {
+        stopAll();
+    }
 }

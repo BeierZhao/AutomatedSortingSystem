@@ -1,21 +1,23 @@
 // 4-DOF arm project: shared arm controller + ultrasonic obstacle stop
-// and joystick manual mode. See docs/development_guide.md.
+// and joystick manual mode. A subset of the sorting build, kept as it is;
+// new work goes into src/sorting. See docs/development_guide.md.
 #include <Arduino.h>
 
 #include "AppNet.h"
-#include "Arm4dofConfig.h"
 #include "ArmDriver.h"
 #include "ArmMachine.h"
 #include "BoardPins.h"
 #include "ControllerApi.h"
 #include "HmiCommands.h"
 #include "Joystick.h"
+#include "NetApply.h"
 #include "ObstacleMonitor.h"
+#include "SafetyIoConfig.h"
 #include "ScadaClient.h"
 #include "SerialConsole.h"
 #include "ToolHead.h"
 
-using namespace arm4dof;
+using namespace safety;
 
 static ArmDriver driver;
 static ArmMachine machine(driver);
@@ -65,9 +67,10 @@ void setup() {
     });
 
     wifiBegin(appNetworkConfig());
-    const DeviceSettings &net = settings::active();
+    const DeviceSettings net = settings::active();
     scada.begin(net.scadaHost.c_str(), net.scadaPort, net.scadaStatusPath.c_str(),
                 net.scadaAlarmPath.c_str());
+    netapply::begin(scada);  // SET ... applies at once
     machine.onStatus([](const char *status) { scada.reportStatus(status); });
     scada.reportStatus(machine.status());  // "stop" after boot
 

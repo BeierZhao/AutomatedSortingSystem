@@ -47,9 +47,11 @@ void SerialConsole::report(OpResult r) {
         if (machine_.manual()) {
             io_->print(F("manual mode"));
         } else if (driver_.commandPending()) {
-            io_->print(F("remote command running"));
-        } else {
+            io_->print(F("command running"));
+        } else if (machine_.tcpBlocked()) {
             io_->print(F("obstacle"));
+        } else {
+            io_->printf("mode %s, jogs need IDLE", machineModeText(machine_.mode()));
         }
         io_->println(F(")."));
     }

@@ -1,0 +1,29 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "serial-hmi",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8091",
+        "--directory",
+        "controller/tools/serial_hmi"
+      ],
+      "port": 8091
+    },
+    {
+      "name": "operator-hmi-demo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "controller/tools/operator_hmi/operator_hmi.py",
+        "--demo",
+        "--port",
+        "8093",
+        "--no-browser"
+      ],
+      "port": 8093
+    }
+  ]
+}

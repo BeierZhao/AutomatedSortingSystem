@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sorting System Operator</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="brand">
+        <div class="brand-mark">S</div>
+        <div>
+            <div class="brand-title" data-i18n="title">Automated Sorting System</div>
+            <div class="brand-sub" data-i18n="subtitle">Operator station</div>
+        </div>
+    </div>
+    <div class="top-status">
+        <div class="chip" id="chip-link" title=""><span class="dot"></span><span id="chip-link-text">--</span></div>
+        <div class="chip" id="chip-report" title=""><span class="dot"></span><span id="chip-report-text">--</span></div>
+        <div class="clock" id="clock">--:--:--</div>
+        <button class="btn btn-ghost btn-sm" id="btn-lang" type="button">中文</button>
+    </div>
+</header>
+
+<div class="alarm-banner hidden" id="alarm-banner" role="alert">
+    <div class="alarm-icon">!</div>
+    <div class="alarm-list" id="alarm-list"></div>
+</div>
+
+<div class="server-down hidden" id="server-down" data-i18n="serverDown">
+    Connection to the HMI server lost. Check that operator_hmi.py is still running.
+</div>
+
+<nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="operate" role="tab" data-i18n="tabOperate">Operation</button>
+    <button class="tab" data-tab="recipe" role="tab" data-i18n="tabRecipe">Recipe</button>
+    <button class="tab" data-tab="maint" role="tab" data-i18n="tabMaint">Maintenance</button>
+    <button class="tab" data-tab="history" role="tab" data-i18n="tabHistory">History</button>
+</nav>
+
+<!-- ============================================================== Operation -->
+<main class="view" id="view-operate">
+    <section class="card machine-card">
+        <div class="card-title" data-i18n="machine">Machine</div>
+        <div class="mode-tile" id="mode-tile" data-mode="unknown">
+            <div class="mode-name" id="mode-name">--</div>
+            <div class="mode-detail" id="mode-detail">--</div>
+            <div class="mode-since" id="mode-since"></div>
+        </div>
+
+        <ol class="steps" id="steps"></ol>
+
+        <div class="hint" id="hint">--</div>
+
+        <div class="controls">
+            <button class="btn btn-big btn-reset" id="btn-reset" type="button">
+                <span class="btn-label" data-i18n="btnReset">Reset</span>
+                <span class="btn-sub" data-i18n="btnResetSub">run permit on, arm home</span>
+            </button>
+            <button class="btn btn-big btn-start" id="btn-start" type="button">
+                <span class="btn-label" data-i18n="btnStart">Start</span>
+                <span class="btn-sub" data-i18n="btnStartSub">automatic sorting</span>
+            </button>
+            <button class="btn btn-big btn-stop" id="btn-stop" type="button">
+                <span class="btn-label" data-i18n="btnStop">STOP</span>
+                <span class="btn-sub" data-i18n="btnStopSub">Esc key</span>
+            </button>
+        </div>
+        <div class="cmd-feedback" id="cmd-feedback"></div>
+    </section>
+
+    <section class="card">
+        <div class="card-title-row">
+            <div class="card-title" data-i18n="production">Production (this shift)</div>
+            <button class="btn btn-ghost btn-sm" id="btn-shift" type="button" data-i18n="newShift">New shift</button>
+        </div>
+        <div class="kpis">
+            <div class="kpi"><div class="kpi-value" id="k-sorted">0</div><div class="kpi-label" data-i18n="kSorted">Sorted</div></div>
+            <div class="kpi kpi-bad"><div class="kpi-value" id="k-failed">0</div><div class="kpi-label" data-i18n="kFailed">Not sorted</div></div>
+            <div class="kpi kpi-warn"><div class="kpi-value" id="k-unread">0</div><div class="kpi-label" data-i18n="kUnread">Label unreadable</div></div>
+            <div class="kpi"><div class="kpi-value" id="k-rate">0</div><div class="kpi-label" data-i18n="kRate">Parts / hour</div></div>
+        </div>
+        <div class="shift-since" id="shift-since"></div>
+
+        <div class="sub-title" data-i18n="byRepo">Parts per repository</div>
+        <div class="bars" id="repo-bars"></div>
+
+        <div class="sub-title" data-i18n="lastPart">Last part</div>
+        <div class="last-part" id="last-part"><div class="empty" data-i18n="noParts">No parts yet</div></div>
+    </section>
+
+    <section class="card">
+        <div class="card-title" data-i18n="recent">Recent parts</div>
+        <div class="table-wrap">
+            <table class="table">
+                <thead><tr>
+                    <th data-i18n="colTime">Time</th><th data-i18n="colPart">Part</th>
+                    <th data-i18n="colDest">Destination</th><th data-i18n="colRepo">Repository</th>
+                    <th data-i18n="colResult">Result</th>
+                </tr></thead>
+                <tbody id="recent-body"></tbody>
+            </table>
+        </div>
+
+        <div class="sub-title" data-i18n="arm">Arm</div>
+        <div class="readouts">
+            <div class="readout"><span>X</span><b id="r-x">--</b><small>mm</small></div>
+            <div class="readout"><span>Y</span><b id="r-y">--</b><small>mm</small></div>
+            <div class="readout"><span>Z</span><b id="r-z">--</b><small>mm</small></div>
+            <div class="readout"><span data-i18n="obstacle">Obstacle</span><b id="r-dist">--</b><small>mm</small></div>
+        </div>
+    </section>
+</main>
+
+<!-- ============================================================== Recipe -->
+<main class="view hidden" id="view-recipe">
+    <section class="card wide">
+        <div class="card-title-row">
+            <div class="card-title" data-i18n="recipeTitle">Position config (recipe)</div>
+            <div class="recipe-state" id="recipe-state"></div>
+        </div>
+        <p class="note" data-i18n="recipeNote">
+            Positions are in mm in the arm frame. A destination read on the label goes to its repository;
+            an unreadable or unknown destination goes to the repository of "none". The controller accepts
+            a download only in IDLE.
+        </p>
+
+        <div class="recipe-grid">
+            <div>
+                <div class="sub-title" data-i18n="dock">Part dock (pick position)</div>
+                <div class="xyz">
+                    <label>X <input type="number" step="0.1" id="dock-x"></label>
+                    <label>Y <input type="number" step="0.1" id="dock-y"></label>
+                    <label>Z <input type="number" step="0.1" id="dock-z"></label>
+                </div>
+
+                <div class="sub-title-row">
+                    <div class="sub-title" data-i18n="repos">Repositories</div>
+                    <button class="btn btn-ghost btn-sm" id="btn-add-repo" type="button" data-i18n="addRepo">+ Repository</button>
+                </div>
+                <table class="table edit-table">
+                    <thead><tr><th data-i18n="colName">Name</th><th>X</th><th>Y</th><th>Z</th><th></th></tr></thead>
+                    <tbody id="repo-body"></tbody>
+                </table>
+            </div>
+            <div>
+                <div class="sub-title-row">
+                    <div class="sub-title" data-i18n="dests">Destinations</div>
+                    <button class="btn btn-ghost btn-sm" id="btn-add-dest" type="button" data-i18n="addDest">+ Destination</button>
+                </div>
+                <table class="table edit-table">
+                    <thead><tr><th data-i18n="colDestName">Destination on label</th><th data-i18n="colRepo">Repository</th><th></th></tr></thead>
+                    <tbody id="dest-body"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="recipe-actions">
+            <button class="btn btn-ghost" id="btn-recipe-reload" type="button" data-i18n="discard">Discard changes</button>
+            <button class="btn btn-ghost" id="btn-recipe-import" type="button" data-i18n="import">Import file</button>
+            <button class="btn btn-ghost" id="btn-recipe-export" type="button" data-i18n="export">Export file</button>
+            <input type="file" id="file-import" accept=".json,application/json" hidden>
+            <span class="spacer"></span>
+            <button class="btn btn-secondary" id="btn-recipe-save" type="button" data-i18n="save">Save</button>
+            <button class="btn btn-primary" id="btn-recipe-download" type="button" data-i18n="saveDownload">Save and download to controller</button>
+        </div>
+        <div class="cmd-feedback" id="recipe-feedback"></div>
+    </section>
+</main>
+
+<!-- ============================================================== Maintenance -->
+<main class="view hidden" id="view-maint">
+    <section class="card">
+        <div class="card-title" data-i18n="conveyor">Conveyor</div>
+        <p class="note" data-i18n="conveyorNote">Jog the belt to clear or feed parts. Only in IDLE (press Reset first).</p>
+        <div class="jog">
+            <label><span data-i18n="distance">Distance</span>
+                <input type="number" id="cv-dist" min="1" max="470" step="1" value="50"> mm</label>
+            <div class="jog-presets">
+                <button class="btn btn-ghost btn-sm" data-mm="10" type="button">10</button>
+                <button class="btn btn-ghost btn-sm" data-mm="50" type="button">50</button>
+                <button class="btn btn-ghost btn-sm" data-mm="100" type="button">100</button>
+                <button class="btn btn-ghost btn-sm" data-mm="300" type="button">300</button>
+            </div>
+            <div class="jog-buttons">
+                <button class="btn btn-secondary btn-mid" id="btn-cv-back" type="button" data-i18n="backward">&#9664; Backward</button>
+                <button class="btn btn-secondary btn-mid" id="btn-cv-fwd" type="button" data-i18n="forward">Forward &#9654;</button>
+            </div>
+            <p class="note" data-i18n="conveyorStop">STOP on the Operation tab (or Esc) halts a running jog.</p>
+        </div>
+        <div class="cmd-feedback" id="cv-feedback"></div>
+    </section>
+
+    <section class="card">
+        <div class="card-title" data-i18n="connection">Connection</div>
+        <label class="field"><span data-i18n="ctlAddress">Controller address</span>
+            <span class="field-row">
+                <input type="text" id="esp-url" spellcheck="false">
+                <button class="btn btn-secondary btn-sm" id="btn-esp-url" type="button" data-i18n="apply">Apply</button>
+            </span>
+        </label>
+        <dl class="kv" id="link-kv"></dl>
+        <p class="note" data-i18n="connNote">
+            Machine status, alarms and results come only from the reports the controller sends to this PC.
+            Its SCADA receiver (serial panel, Communication card) must point at this PC and port, with the
+            same status, alarm and result paths as listed above.
+        </p>
+        <p class="note" data-i18n="jogNote">Arm and joint jogs, gripper and engineering parameters are on the commissioning panels (serial_hmi, http_hmi).</p>
+    </section>
+</main>
+
+<!-- ============================================================== History -->
+<main class="view hidden" id="view-history">
+    <section class="card">
+        <div class="card-title-row">
+            <div class="card-title" data-i18n="events">Event log</div>
+            <select id="ev-filter">
+                <option value="all" data-i18n="fAll">All</option>
+                <option value="alarm" data-i18n="fAlarm">Alarms</option>
+                <option value="status" data-i18n="fStatus">Status</option>
+                <option value="operator" data-i18n="fOperator">Operator</option>
+                <option value="result" data-i18n="fResult">Parts</option>
+            </select>
+        </div>
+        <div class="events" id="events"></div>
+    </section>
+    <section class="card">
+        <div class="card-title-row">
+            <div class="card-title" data-i18n="allResults">Sorting results</div>
+            <a class="btn btn-secondary btn-sm" href="/api/results.csv" data-i18n="csv">Download CSV</a>
+        </div>
+        <div class="table-wrap tall">
+            <table class="table">
+                <thead><tr>
+                    <th data-i18n="colTime">Time</th><th data-i18n="colPart">Part</th><th data-i18n="colOrigin">Origin</th>
+                    <th data-i18n="colDest">Destination</th><th data-i18n="colRepo">Repository</th>
+                    <th data-i18n="colResult">Result</th>
+                </tr></thead>
+                <tbody id="hist-body"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<dialog id="confirm">
+    <form method="dialog">
+        <div class="dlg-title" id="confirm-title"></div>
+        <div class="dlg-text" id="confirm-text"></div>
+        <div class="dlg-actions">
+            <button class="btn btn-ghost" value="cancel" data-i18n="cancel">Cancel</button>
+            <button class="btn btn-primary" value="ok" id="confirm-ok">OK</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>

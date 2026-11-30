@@ -1,5 +1,5 @@
 // Tool head presets: TCP offsets from the wrist point, per project.
-// Plain C++. The gripper servo of the sorting build will be added here.
+// Plain C++. The gripper servo itself is driven by src/sorting/Gripper.
 #pragma once
 
 #include "ArmConfig.h"
@@ -11,10 +11,10 @@ namespace arm {
 const float kUltrasonicToolRadialOffsetMm = 0.0f;
 const float kUltrasonicToolZOffsetMm = 0.0f;
 
-// Sorting system: gripper.
-// NOT MEASURED YET.
+// Sorting system: gripper. The TCP is the fingertip centre of the CLOSED
+// gripper, 85 mm straight below the wrist point (measured on the design).
 const float kGripperToolRadialOffsetMm = 0.0f;
-const float kGripperToolZOffsetMm = 0.0f;
+const float kGripperToolZOffsetMm = -85.0f;
 
 inline ToolConfig ultrasonicMountTool() {
     ToolConfig t = {kUltrasonicToolRadialOffsetMm, kUltrasonicToolZOffsetMm};

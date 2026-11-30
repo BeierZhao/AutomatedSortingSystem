@@ -2,10 +2,10 @@
 
 #include <math.h>
 
-#include "Arm4dofConfig.h"
+#include "SafetyIoConfig.h"
 
 using namespace arm;
-using namespace arm4dof;
+using namespace safety;
 
 namespace {
 const uint32_t kPeriodMs = 50;  // 20 Hz
@@ -53,7 +53,7 @@ void Joystick::manualStep(float vx, float vy, float dt) {
     const float wrist = constrain(wrapDeg(heading - now.q[kBase]), wc.physMin, wc.physMax);
     const bool aligned = fabsf(wrist - now.q[kWrist]) <= kManualWristAlignTolDeg;
 
-    if (!machine_.tcpBlocked() && aligned) {
+    if (!machine_.manualTcpBlocked() && aligned) {
         const float nx = x_ + vx * kManualMaxSpeedMmPerS * dt;
         const float ny = y_ + vy * kManualMaxSpeedMmPerS * dt;
         JointAngles target;
@@ -83,18 +83,28 @@ void Joystick::taskLoop() {
     for (;;) {
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(kPeriodMs));
 
-        // SW button: two equal samples in a row (100 ms) debounce it.
+        // SW button: two equal samples in a row (100 ms) debounce it. A
+        // press held for kLongPressMs toggles manual mode (once per press),
+        // a shorter one is a click.
         const bool sw = digitalRead(swPin_) == LOW;
+        const uint32_t now = millis();
         if (sw == swLast_ && sw != swStable_) {
             swStable_ = sw;
             if (sw) {
-                machine_.toggleManual();
-                if (machine_.manual()) {
-                    const Pose p = machine_.currentPose();
-                    x_ = p.x;
-                    y_ = p.y;
-                    z_ = p.z;
-                }
+                swDownMs_ = now;
+                longFired_ = false;
+            } else if (!longFired_ && machine_.manual() && clickFn_) {
+                clickFn_();
+            }
+        }
+        if (swStable_ && !longFired_ && now - swDownMs_ >= kLongPressMs) {
+            longFired_ = true;
+            machine_.toggleManual();
+            if (machine_.manual()) {
+                const Pose p = machine_.currentPose();
+                x_ = p.x;
+                y_ = p.y;
+                z_ = p.z;
             }
         }
         swLast_ = sw;

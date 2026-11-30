@@ -13,6 +13,15 @@ ArmDriver *g_driver = nullptr;
 ArmMachine *g_machine = nullptr;
 const char *g_appName = "";
 hmi::InfoExtraFn g_extra;
+hmi::CommandFn g_commands;
+hmi::ConfigGuardFn g_configGuard;
+
+// Prints "#CFG:ERR <reason>" and returns false if settings may not change now.
+bool configAllowed(Stream &io) {
+    const char *why = g_configGuard ? g_configGuard() : nullptr;
+    if (why) io.printf("#CFG:ERR %s\n", why);
+    return why == nullptr;
+}
 
 double round1(float v) { return round((double)v * 10.0) / 10.0; }
 
@@ -30,6 +39,8 @@ void printInfo(Stream &io) {
     info["manual"] = g_machine->manual();
     info["blocked"] = g_machine->tcpBlocked();
     info["moving"] = g_driver->isMoving();
+    info["mode"] = machineModeText(g_machine->mode());
+    info["recovering"] = g_machine->recovering();
 
     JsonArray joints = info["joints"].to<JsonArray>();
     JsonArray targets = info["target"].to<JsonArray>();
@@ -45,21 +56,22 @@ void printInfo(Stream &io) {
     info["y"] = round1(p.y);
     info["z"] = round1(p.z);
 
+    const DeviceSettings net = settings::active();
     const bool connected = WiFi.status() == WL_CONNECTED;
     JsonObject wifi = info["wifi"].to<JsonObject>();
     wifi["connected"] = connected;
-    wifi["ssid"] = settings::active().wifiSsid;
+    wifi["ssid"] = net.wifiSsid;
     wifi["ip"] = connected ? WiFi.localIP().toString() : String("");
     wifi["rssi"] = connected ? WiFi.RSSI() : 0;
-    wifi["gwhost"] = settings::active().scadaHost;
-    wifi["gwport"] = settings::active().scadaPort;
-    wifi["stpath"] = settings::active().scadaStatusPath;
-    wifi["alpath"] = settings::active().scadaAlarmPath;
+    wifi["gwhost"] = net.scadaHost;
+    wifi["gwport"] = net.scadaPort;
+    wifi["stpath"] = net.scadaStatusPath;
+    wifi["alpath"] = net.scadaAlarmPath;
+    wifi["srpath"] = net.scadaResultPath;
 
-    // Stored values = what the next boot will use. The password itself is
-    // never printed.
-    const DeviceSettings stored = settings::stored();
-    const DeviceSettings &active = settings::active();
+    // Stored values, applied at once (so "pending" is always false). The
+    // password itself is never printed.
+    const DeviceSettings &stored = net;
     JsonObject cfgOut = info["cfg"].to<JsonObject>();
     cfgOut["ssid"] = stored.wifiSsid;
     cfgOut["pass_set"] = stored.wifiPassword.length() > 0;
@@ -67,12 +79,8 @@ void printInfo(Stream &io) {
     cfgOut["gwport"] = stored.scadaPort;
     cfgOut["stpath"] = stored.scadaStatusPath;
     cfgOut["alpath"] = stored.scadaAlarmPath;
-    cfgOut["pending"] = stored.wifiSsid != active.wifiSsid ||
-                        stored.wifiPassword != active.wifiPassword ||
-                        stored.scadaHost != active.scadaHost ||
-                        stored.scadaPort != active.scadaPort ||
-                        stored.scadaStatusPath != active.scadaStatusPath ||
-                        stored.scadaAlarmPath != active.scadaAlarmPath;
+    cfgOut["srpath"] = stored.scadaResultPath;
+    cfgOut["pending"] = false;
 
     if (g_extra) g_extra(info);
 
@@ -100,7 +108,7 @@ void jogJoint(char *args, Stream &io) {
             io.println(F("#J:ERR outside joint limits"));
             break;
         default:
-            io.println(F("#J:ERR rejected (manual mode, obstacle, or a remote command is running)"));
+            io.println(F("#J:ERR rejected (not allowed in this mode, obstacle, or a command is running)"));
             break;
     }
 }
@@ -117,6 +125,7 @@ bool handle(char *line, Stream &io) {
         return true;
     }
     if (strncasecmp(line, "SET ", 4) == 0) {
+        if (!configAllowed(io)) return true;
         char *key = line + 4;
         while (*key == ' ') key++;
         char *value = strchr(key, ' ');
@@ -129,13 +138,14 @@ bool handle(char *line, Stream &io) {
         if (error) {
             io.printf("#CFG:ERR %s\n", error);
         } else {
-            io.printf("#CFG:OK %s stored, REBOOT to apply\n", key);
+            io.printf("#CFG:OK %s stored and applied\n", key);
         }
         return true;
     }
     if (strcasecmp(line, "FACTORY") == 0) {
+        if (!configAllowed(io)) return true;
         settings::clear();
-        io.println(F("#CFG:OK stored settings cleared, REBOOT to apply"));
+        io.println(F("#CFG:OK stored settings cleared, defaults applied"));
         return true;
     }
     if (strcasecmp(line, "REBOOT") == 0) {
@@ -146,7 +156,7 @@ bool handle(char *line, Stream &io) {
         ESP.restart();
         return true;
     }
-    return false;
+    return g_commands && g_commands(line, io);
 }
 
 }  // namespace
@@ -154,12 +164,15 @@ bool handle(char *line, Stream &io) {
 namespace hmi {
 
 void begin(SerialConsole &console, ArmDriver &driver, ArmMachine &machine,
-           const char *appName, InfoExtraFn extra) {
+           const char *appName, InfoExtraFn extra, CommandFn commands) {
     g_driver = &driver;
     g_machine = &machine;
     g_appName = appName;
     g_extra = std::move(extra);
+    g_commands = std::move(commands);
     console.setExtension(handle);
 }
+
+void setConfigGuard(ConfigGuardFn fn) { g_configGuard = std::move(fn); }
 
 }  // namespace hmi

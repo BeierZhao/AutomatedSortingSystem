@@ -126,7 +126,8 @@ class SerialManager {
 // Stand-in for a board, used when the page is opened with ?demo, so the
 // panel can be tried without hardware. It answers the same commands.
 class DemoSerial {
-    constructor() {
+    // app: 'arm4dof' (default) or 'sorting' (open the page with ?demo=sorting).
+    constructor(app = 'arm4dof') {
         this.isConnected = false;
         this.onConnect = this.onDisconnect = this.onLine = this.onTx = this.onError = null;
         this.s = {
@@ -135,12 +136,32 @@ class DemoSerial {
             limits: [[-90, 90], [25, 110], [5, 50], [-90, 90]],
             x: 186.2, y: 0, z: 46.7,
             wifi: { connected: true, ssid: 'demo-wifi', ip: '192.168.1.50', rssi: -52, gwhost: '192.168.1.10', gwport: 8080,
-                    stpath: '/scada/report-current-status', alpath: '/scada/report-alarm' },
+                    stpath: '/scada/report-current-status', alpath: '/scada/report-alarm',
+                    srpath: '/scada/report-sorting-result' },
             cfg: { ssid: 'demo-wifi', pass_set: true, gwhost: '192.168.1.10', gwport: 8080,
-                   stpath: '/scada/report-current-status', alpath: '/scada/report-alarm', pending: false },
+                   stpath: '/scada/report-current-status', alpath: '/scada/report-alarm',
+                   srpath: '/scada/report-sorting-result', pending: false },
             distance: 183, alarm: false,
             joystick: { raw_x: 2048, raw_y: 2048, centre_x: 2048, centre_y: 2048, x: 0, y: 0, sw: false }
         };
+        if (app === 'sorting') {
+            // The sorting build is the full build: obstacle sensor and
+            // joystick as in arm4dof, plus conveyor, part sensor, gripper.
+            this.s.app = 'sorting';
+            this.s.conveyor_moving = false;
+            this.s.position_config = { valid: false, repositories: 0, destinations: 0 };
+            this.s.gripper = { state: 'open', angle: 90, target: 90, open: 90, closed: 180,
+                               min: 90, max: 180, attached: true, tcp_z: -85 };
+            this.s.mode = 'stop';
+            this.s.recovering = false;
+            this.s.sequence = { busy: false, sorted: 0, manual_parts: 0, last_part: '', alarms: [] };
+            this.s.params = { grip_open: 90, grip_closed: 180,
+                              limits: [[-70, 70], [25, 110], [5, 50], [-70, 70]], home: [0, 67, 32, 0],
+                              approach: 40, feed_max: 940, vhost: '192.168.1.60', vport: 8080,
+                              vpath: '/vision/read-part-label', vtimeout: 12000, baud: 115200, baud_active: 115200 };
+            // The 85 mm TCP offset of the closed gripper.
+            this.s.z = +(this.s.z - 85).toFixed(1);
+        }
     }
     isSupported() { return true; }
     async connect() { this.isConnected = true; if (this.onConnect) this.onConnect(); return true; }
@@ -150,7 +171,8 @@ class DemoSerial {
         const r = 140 * Math.cos(b * d) + 155 * Math.cos(a * d);
         this.s.x = +(r * Math.cos(yaw * d)).toFixed(1);
         this.s.y = +(r * Math.sin(yaw * d)).toFixed(1);
-        this.s.z = +(140 * Math.sin(b * d) - 155 * Math.sin(a * d)).toFixed(1);
+        const tool = this.s.gripper ? this.s.gripper.tcp_z : 0;
+        this.s.z = +(140 * Math.sin(b * d) - 155 * Math.sin(a * d) + tool).toFixed(1);
     }
     send(cmd) {
         if (!this.isConnected) return Promise.resolve(false);
@@ -159,20 +181,84 @@ class DemoSerial {
         const up = cmd.toUpperCase();
         const s = this.s;
         if (up === 'INFO') {
-            s.distance = 150 + Math.round(40 * Math.sin(Date.now() / 1500));
-            // A stick slowly moved in a circle.
-            const t = Date.now() / 2000;
-            const j = s.joystick;
-            j.x = +(0.8 * Math.cos(t)).toFixed(2);
-            j.y = +(0.8 * Math.sin(t)).toFixed(2);
-            j.raw_x = Math.round(2048 + 2047 * j.x);
-            j.raw_y = Math.round(2048 + 2047 * j.y);
-            j.sw = Math.floor(t) % 4 === 0;
+            if (s.joystick) {
+                s.distance = 150 + Math.round(40 * Math.sin(Date.now() / 1500));
+                // A stick slowly moved in a circle.
+                const t = Date.now() / 2000;
+                const j = s.joystick;
+                j.x = +(0.8 * Math.cos(t)).toFixed(2);
+                j.y = +(0.8 * Math.sin(t)).toFixed(2);
+                j.raw_x = Math.round(2048 + 2047 * j.x);
+                j.raw_y = Math.round(2048 + 2047 * j.y);
+                j.sw = Math.floor(t) % 4 === 0;
+            }
             reply('#INFO:' + JSON.stringify(s));
+        } else if (/^GRIP(\s|$)/.test(up) && s.gripper) {
+            const g = s.gripper;
+            const arg = up.slice(4).trim();
+            let t;
+            if (arg === 'OPEN') t = g.open;
+            else if (arg === 'CLOSE') t = g.closed;
+            else if (arg === 'OFF') { g.state = 'off'; reply('#GR:OK off (servo limp)'); return Promise.resolve(true); }
+            else t = parseFloat(arg);
+            if (Number.isNaN(t)) {
+                reply('#GR:ERR usage: GRIP OPEN|CLOSE|OFF|<angle>');
+            } else {
+                t = Math.min(g.max, Math.max(g.min, t));
+                g.target = g.angle = t;
+                g.state = t === g.closed ? 'closed' : t === g.open ? 'open' : 'custom';
+                reply(`#GR:OK ${t.toFixed(1)}`);
+            }
+        } else if (/^CV(\s|$)/.test(up) && 'conveyor_moving' in s) {
+            const arg = up.slice(2).trim();
+            if (arg === 'STOP') {
+                clearTimeout(this._convTimer);
+                if (s.conveyor_moving) reply('#CV:DONE aborted');
+                s.conveyor_moving = false;
+                reply('#CV:OK stopped');
+                return Promise.resolve(true);
+            }
+            const m = arg.match(/^([FB])\s+(\d+)$/);
+            const mm = m ? +m[2] : 0;
+            if (!m || mm < 1 || mm > 470) { reply('#CV:ERR usage: CV F|B <1-470 mm> or CV STOP'); return Promise.resolve(true); }
+            if (s.mode !== 'idle' || s.conveyor_moving || s.moving) {
+                reply(`#CV:ERR rejected, needs IDLE and no command running (now ${s.mode})`);
+                return Promise.resolve(true);
+            }
+            s.conveyor_moving = true;
+            reply(`#CV:OK ${m[1] === 'F' ? 'forward' : 'backward'} ${mm} mm`);
+            // Roughly the real belt speed (about 100 mm per 4.5 s).
+            this._convTimer = setTimeout(() => { s.conveyor_moving = false; reply('#CV:DONE'); }, mm * 45);
+        } else if (up === 'SRTEST' && s.app === 'sorting') {
+            reply(`#SR:OK test sorting result queued for ${s.wifi.srpath}`);
         } else if (up.startsWith('PERMIT ')) {
             s.permit = up.endsWith('1');
             s.status = s.permit ? 'idle' : 'stop';
+            if (s.mode) s.mode = s.status;
             reply('[Nano] Machine status: ' + s.status);
+        } else if (up === 'START' && s.sequence) {
+            if (s.mode !== 'idle') { reply(`#ST:ERR ignored, needs IDLE (now ${s.mode})`); return Promise.resolve(true); }
+            s.mode = 'auto'; s.status = 'moving conveyor';
+            reply('#ST:OK AUTO started');
+            // The demo belt finds no part and AUTO ends after a few seconds.
+            setTimeout(() => { if (s.mode === 'auto') { s.mode = 'idle'; s.status = 'idle'; } }, 4000);
+        } else if (up.startsWith('PRM') && s.params) {
+            const a = cmd.trim().split(/\s+/).slice(1);
+            const key = (a[0] || '').toUpperCase();
+            const p = s.params;
+            if (s.mode !== 'idle' && s.mode !== 'stop') { reply(`#PRM:ERR only in IDLE or STOP (now ${s.mode})`); return Promise.resolve(true); }
+            if (key === 'GRIP') { p.grip_open = +a[1]; p.grip_closed = +a[2]; s.gripper.open = p.grip_open; s.gripper.closed = p.grip_closed; }
+            else if (key === 'LIMIT') p.limits[a[1] - 1] = [+a[2], +a[3]];
+            else if (key === 'HOME') p.home = a[1] && a[1].toUpperCase() === 'HERE' ? [...s.joints] : a.slice(1, 5).map(Number);
+            else if (key === 'APPROACH') p.approach = +a[1];
+            else if (key === 'FEED') p.feed_max = +a[1];
+            else if (key === 'VHOST') p.vhost = a[1];
+            else if (key === 'VPORT') p.vport = +a[1];
+            else if (key === 'VPATH') p.vpath = a[1];
+            else if (key === 'VTIMEOUT') p.vtimeout = +a[1];
+            else if (key === 'BAUD') p.baud = +a[1];
+            else { reply('#PRM:ERR unknown key'); return Promise.resolve(true); }
+            reply(`#PRM:OK ${a.join(' ')}`);
         } else if (up.startsWith('J ')) {
             const [, n, ang] = cmd.split(/\s+/);
             const lim = s.limits[n - 1];
@@ -196,12 +282,16 @@ class DemoSerial {
             if (key === 'GWPORT') s.cfg.gwport = +m[2];
             if (key === 'STPATH') s.cfg.stpath = m[2] || '/scada/report-current-status';
             if (key === 'ALPATH') s.cfg.alpath = m[2] || '/scada/report-alarm';
-            s.cfg.pending = true;
-            reply(`#CFG:OK ${key} stored, REBOOT to apply`);
+            if (key === 'SRPATH') s.cfg.srpath = m[2] || '/scada/report-sorting-result';
+            s.wifi.ssid = s.cfg.ssid; s.wifi.gwhost = s.cfg.gwhost; s.wifi.gwport = s.cfg.gwport;
+            s.wifi.stpath = s.cfg.stpath; s.wifi.alpath = s.cfg.alpath; s.wifi.srpath = s.cfg.srpath;
+            reply(`#CFG:OK ${key} stored and applied`);
         } else if (up === 'REBOOT') {
             s.wifi.ssid = s.cfg.ssid; s.wifi.gwhost = s.cfg.gwhost; s.wifi.gwport = s.cfg.gwport;
-            s.wifi.stpath = s.cfg.stpath; s.wifi.alpath = s.cfg.alpath;
+            s.wifi.stpath = s.cfg.stpath; s.wifi.alpath = s.cfg.alpath; s.wifi.srpath = s.cfg.srpath;
             s.cfg.pending = false; s.permit = false; s.status = 'stop';
+            if (s.mode) s.mode = 'stop';
+            if (s.params) s.params.baud_active = s.params.baud;
             reply('#CFG:OK rebooting');
         } else {
             reply('[demo] ' + cmd);

@@ -82,6 +82,17 @@ bool ArmDriver::streamTo(const JointAngles &target) {
     return true;
 }
 
+void ArmDriver::updateLimitsAndHome(const ArmConfig &cfg) {
+    Lock lock(mutex_);
+    for (int j = 0; j < kJointCount; j++) {
+        cfg_.joint[j].physMin = cfg.joint[j].physMin;
+        cfg_.joint[j].physMax = cfg.joint[j].physMax;
+        cfg_.joint[j].servoMin = cfg.joint[j].servoMin;
+        cfg_.joint[j].servoMax = cfg.joint[j].servoMax;
+    }
+    cfg_.home = cfg.home;
+}
+
 void ArmDriver::stop() {
     DoneFn done;
     {
