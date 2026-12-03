@@ -64,7 +64,7 @@ inline ArmConfig defaultArmConfig() {
     // outward, +/-90 degrees of travel. Re-measure sign, offset and limits.
     c.joint[kWrist] = {-70.0f, 70.0f, 1.0f, 90.0f, 20.0f, 170.0f, 120.0f};
 
-    // Tool offsets: NOT MEASURED YET, see lib/ToolHead.
+    // Tool offsets: NOT MEASURED YET, see ToolHead.h.
     c.tool.radialOffset = 0.0f;
     c.tool.zOffset = 0.0f;
 

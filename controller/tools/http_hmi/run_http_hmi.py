@@ -61,7 +61,6 @@ class State:
         self.status: str | None = None
         self.status_time: str | None = None
         self.alarms: dict[str, str] = {}  # active alarm message -> time raised
-        self.results: collections.deque = collections.deque(maxlen=50)
         self.events: collections.deque = collections.deque(maxlen=MAX_EVENTS)
         self.seq = 0
         self.last_report: str | None = None
@@ -93,23 +92,6 @@ class State:
                     f"alarm {'RAISED' if active else 'cleared'}: {message}",
                     body,
                 )
-            elif path == "/scada/report-sorting-result":
-                result = {
-                    "reading_result": _field(body, "reading_result", str),
-                    "origin": _field(body, "origin", str),
-                    "destination": _field(body, "destination", str),
-                    "part_id": _field(body, "part_id", str),
-                    "repository": _field(body, "repository", str),
-                    "sorting_result": _field(body, "sorting_result", bool),
-                    "time": _now(),
-                }
-                self.results.appendleft(result)
-                self.add_event(
-                    "result",
-                    f"sorting result: part {result['part_id']} -> {result['repository']} "
-                    f"({'ok' if result['sorting_result'] else 'FAILED'})",
-                    body,
-                )
             else:
                 raise KeyError(path)
             self.report_count += 1
@@ -123,7 +105,6 @@ class State:
                 "status": self.status,
                 "status_time": self.status_time,
                 "alarms": [{"message": m, "since": t} for m, t in self.alarms.items()],
-                "results": list(self.results),
                 "last_report": self.last_report,
                 "last_report_from": self.last_report_from,
                 "report_count": self.report_count,
@@ -238,7 +219,6 @@ def make_handler(state: State, verbose: bool):
                     self.handle_config()
                 elif path == "/api/clear":
                     with state.lock:
-                        state.results.clear()
                         state.alarms.clear()
                         state.add_event("system", "reports cleared from the panel")
                     self.send_json(200, {})

@@ -139,7 +139,7 @@ async function readOnce() {
             live.angles = a;
             a.forEach((v, i) => {
                 if (!$(`v-j${i + 1}`)) {
-                    // A fifth value (gripper on the sorting arm) gets its own tile.
+                    // A fifth value (gripper) gets its own tile.
                     $('joint-tiles').insertAdjacentHTML('beforeend',
                         `<div class="tile"><div class="tile-label">${i + 1}</div>` +
                         `<div class="tile-value"><span id="v-j${i + 1}">--</span><span class="tile-unit">&deg;</span></div></div>`);
@@ -151,7 +151,7 @@ async function readOnce() {
             if (ok(dist)) {
                 $('v-dist').textContent = dist.response.distance;
             } else if (dist.http_status === 404) {
-                // Not this build (sorting): stop asking.
+                // Not supported by this firmware: stop asking.
                 $('chk-distance').checked = false;
                 $('v-dist').textContent = 'n/a';
                 log('get-obstacle-distance answered 404, distance reads switched off', 'log-system');
@@ -239,16 +239,6 @@ async function pollState() {
         return li;
     }) : [Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No active alarm' })]));
 
-    $('result-rows').replaceChildren(...s.results.map((r) => {
-        const tr = document.createElement('tr');
-        for (const v of [r.time, r.part_id, r.reading_result, r.origin, r.destination, r.repository, r.sorting_result ? 'yes' : 'NO']) {
-            const td = document.createElement('td');
-            td.textContent = v;
-            tr.appendChild(td);
-        }
-        if (!r.sorting_result) tr.style.color = 'var(--accent-red)';
-        return tr;
-    }));
 }
 
 // ------------------------------------------------------------------ wiring
@@ -291,22 +281,6 @@ function wire() {
         const i = parseInt($('in-joint').value, 10) - 1;
         if (!live.angles || live.angles[i] == null) return log('no live angle for this joint yet', 'log-system');
         $('in-angle').value = live.angles[i];
-    };
-
-    $('btn-conv').onclick = () => {
-        const distance = num('in-dist');
-        if (distance === null) return;
-        command('r-conv', '/controller/move-conveyor', { direction: $('in-dir').value === 'true', distance: Math.round(distance) }, true);
-    };
-
-    $('btn-config').onclick = () => {
-        let body;
-        try {
-            body = JSON.parse($('in-config').value);
-        } catch (e) {
-            return setBadge($('r-config'), 'bad JSON', 'danger');
-        }
-        command('r-config', '/controller/update-position-config', body);
     };
 
     $('btn-raw').onclick = async () => {

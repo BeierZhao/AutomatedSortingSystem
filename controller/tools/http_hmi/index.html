@@ -234,50 +234,14 @@
                 <button id="btn-joint-copy" class="btn btn-secondary" title="Copy the live angle of this joint">Use current</button>
             </div>
 
-            <div class="card-title section-gap">Move conveyor (sorting) <span id="r-conv" class="badge badge-secondary">--</span></div>
-            <div class="row">
-                <select id="in-dir" class="field auto" aria-label="Direction">
-                    <option value="true">forward (true)</option>
-                    <option value="false">backward (false)</option>
-                </select>
-                <input id="in-dist" class="field num" type="number" step="1" value="100" aria-label="Distance">
-                <button id="btn-conv" class="btn btn-primary">Go</button>
-            </div>
-            <div class="hint">Motion commands are answered only when the motion ends (timeout <span id="v-motion-to">30</span> s). Send a second one while the first runs to test <code>rejected</code>.</div>
-        </section>
-
-        <!-- Reports pushed by the ESP32 -->
-        <section class="card">
-            <div class="card-title">Reports from ESP32 <button id="btn-clear-reports" class="btn btn-secondary">Clear</button></div>
-            <div class="tiles">
-                <div class="tile"><div class="tile-label">Current status (2.1)</div><div class="tile-value" id="v-status">--</div></div>
-                <div class="tile"><div class="tile-label">Last report</div><div class="tile-value small" id="v-last-report">none yet</div></div>
-            </div>
             <div class="card-title section-gap">Active alarms (2.2)</div>
             <ul class="alarm-list" id="alarm-list"></ul>
-            <div class="card-title section-gap">Sorting results (2.3)</div>
-            <div class="table-wrap">
-                <table>
-                    <thead><tr><th>Time</th><th>Part</th><th>Read</th><th>Origin</th><th>Dest.</th><th>Repo</th><th>OK</th></tr></thead>
-                    <tbody id="result-rows"></tbody>
-                </table>
-            </div>
             <div class="hint" id="v-report-hint">The ESP32 posts to <code>/scada/...</code> on this PC. Set its gateway host to this PC and port to the one this server listens on.</div>
         </section>
 
-        <!-- Position config + raw requests -->
+        <!-- Raw requests -->
         <section class="card">
-            <div class="card-title">Update position config (sorting) <span id="r-config" class="badge badge-secondary">--</span></div>
-            <textarea id="in-config" class="field" rows="8" spellcheck="false">{
-  "repositories": { "Repo1": {"x": 50, "y": 50, "z": 0}, "Repo2": {"x": 100, "y": 50, "z": 0} },
-  "destinations": { "Hamilton": "Repo1", "Burlington": "Repo1", "Mississauga": "Repo2" },
-  "part_dock": {"x": 10, "y": 10, "z": 10}
-}</textarea>
-            <div class="row section-gap" style="margin-top:8px">
-                <button id="btn-config" class="btn btn-primary">Send config</button>
-            </div>
-
-            <div class="card-title section-gap">Raw request</div>
+            <div class="card-title">Raw request</div>
             <div class="row">
                 <input id="in-raw-ep" class="field" list="endpoints" value="/controller/get-current-arm-position" aria-label="Endpoint">
                 <datalist id="endpoints">
@@ -287,9 +251,7 @@
                     <option value="/controller/get-current-arm-position">
                     <option value="/controller/get-current-joint-position">
                     <option value="/controller/get-obstacle-distance">
-                    <option value="/controller/move-conveyor">
-                    <option value="/controller/update-position-config">
-                </datalist>
+                        </datalist>
             </div>
             <textarea id="in-raw-body" class="field" rows="3" spellcheck="false" aria-label="Body">{}</textarea>
             <div class="row" style="margin-top:8px">

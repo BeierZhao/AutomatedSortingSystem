@@ -2,15 +2,15 @@
 // configuration over the serial console of the ESP32 firmware.
 //
 // The panel polls "INFO" twice a second. The firmware answers with one
-// line "#INFO:{json}" (controller/src/common/HmiCommands.cpp).
+// line "#INFO:{json}" (controller/src/console/HmiCommands.cpp).
 
 const POLL_MS = 500;
 const JOINT_NAMES = ['1 Base', '2 Shoulder', '3 Elbow', '4 Wrist'];
 
 const params = new URLSearchParams(location.search);
 const demo = params.has('demo');
-// ?demo simulates the 4-DOF build, ?demo=sorting the sorting build.
-const serial = demo ? new DemoSerial(params.get('demo') === 'sorting' ? 'sorting' : 'arm4dof') : new SerialManager();
+// ?demo simulates the board.
+const serial = demo ? new DemoSerial() : new SerialManager();
 
 const $ = (id) => document.getElementById(id);
 let info = null;          // last INFO object
@@ -61,32 +61,17 @@ function render() {
     $('app-name').textContent = info.app + (demo ? ' (demo data)' : '');
 
     const statusKind = { idle: 'success', stop: 'secondary', manual: 'warning' }[info.status] || 'info';
-    // Sorting build: mode, sequence counters and latched alarms.
-    const seq = info.sequence;
     $('v-mode').textContent = (info.mode || info.status || '--').toUpperCase() + (info.recovering ? ' (recovering)' : '');
-    const alarms = seq ? [...seq.alarms] : [];
-    if (info.alarm) alarms.unshift('Obstacle detected');
+    const alarms = info.alarm ? ['Obstacle detected'] : [];
     $('v-alarms').textContent = alarms.length ? 'Alarm: ' + alarms.join(', ') : 'No active alarm.';
     $('v-alarms').classList.toggle('active', alarms.length > 0);
-    $('sequence-block').hidden = !seq;
-    $('btn-start').hidden = !seq;
-    if (seq) {
-        $('v-part').textContent = info.part_present ? 'Present' : 'None';
-        $('v-conv').textContent = info.conveyor_moving ? 'Running' : 'Stopped';
-        $('v-sorted').textContent = `${seq.sorted} / ${seq.manual_parts}`;
-        $('v-last-part').textContent = seq.last_part || '--';
-        $('btn-start').disabled = !serial.isConnected || info.mode !== 'idle' || seq.busy;
-        $('jog-hint').textContent = 'Serial moves and GRIP work in IDLE only (STOP: nothing moves). They are refused while a command is running.';
-    } else {
-        $('run-hint').textContent = 'Permit ON: STOP -> IDLE. Permit OFF or the obstacle alarm: STOP.';
-    }
     setBadge($('badge-status'), info.status, statusKind);
     $('v-permit').textContent = info.permit ? 'ON' : 'OFF';
     $('v-permit').style.color = info.permit ? 'var(--accent-green)' : 'var(--text-secondary)';
     $('v-moving').textContent = info.moving ? 'Moving' : 'At target';
-    $('v-manual').textContent = info.manual ? 'Joystick' : 'HMI / auto';
+    $('v-manual').textContent = info.manual ? 'Joystick' : 'HMI';
 
-    // Obstacle sensor (both builds; older firmware may not send it).
+    // Obstacle sensor (older firmware may not send it).
     const hasSensor = 'distance' in info;
     $('tile-distance').hidden = !hasSensor;
     if (hasSensor) {
@@ -125,7 +110,7 @@ function render() {
         dot.style.backgroundColor = js.x || js.y ? 'var(--accent-cyan)' : 'var(--text-muted)';
     }
 
-    // The gripper exists only in the sorting build.
+    // Gripper (older firmware may not send it).
     const g = info.gripper;
     $('gripper-card').hidden = !g;
     if (g) {
@@ -143,16 +128,6 @@ function render() {
         if (document.activeElement !== slider) slider.value = g.target;
     }
 
-    // The conveyor exists only in the sorting build.
-    const hasConv = 'conveyor_moving' in info;
-    $('conveyor-card').hidden = !hasConv;
-    if (hasConv) {
-        setBadge($('badge-conv'), info.conveyor_moving ? 'running' : 'stopped', info.conveyor_moving ? 'warning' : 'secondary');
-        const jogOk = serial.isConnected && info.mode === 'idle' && !info.conveyor_moving && !info.moving;
-        $('btn-conv-fwd').disabled = !jogOk;
-        $('btn-conv-back').disabled = !jogOk;
-    }
-
     const w = info.wifi;
     setBadge($('badge-wifi'), w.connected ? 'Wi-Fi connected' : 'Wi-Fi not connected', w.connected ? 'success' : 'danger');
     $('v-ssid').textContent = w.ssid || '--';
@@ -160,10 +135,10 @@ function render() {
     $('v-rssi').textContent = w.connected ? `${w.rssi} dBm` : '--';
     $('v-gw').textContent = `${w.gwhost}:${w.gwport}`;
 
-    // Engineering parameters exist only in the sorting build.
+    // Engineering parameters (older firmware may not send them).
     const prm = info.params;
     $('params-card').hidden = !prm;
-    $('vision-block').hidden = !prm;
+    $('baud-block').hidden = !prm;
     if (prm) {
         $('badge-prm-baud').hidden = prm.baud === prm.baud_active;
         if (!prmDirty) fillParams();
@@ -171,16 +146,8 @@ function render() {
 
     if (!cfgDirty) fillConfig();
 
-    // The sorting result report (2.3) exists only in the sorting build.
-    const hasResult = hasResultPath();
-    $('ep-result-block').hidden = !hasResult;
-    $('btn-ep-test').hidden = !hasResult;
     if (!epDirty) fillEndpoints();
     updateUrlPreview();
-}
-
-function hasResultPath() {
-    return !!info && info.app === 'sorting' && typeof info.cfg.srpath === 'string';
 }
 
 function fillEndpoints() {
@@ -190,7 +157,6 @@ function fillEndpoints() {
     if (typeof info.cfg.stpath !== 'string') return;
     $('ep-status').value = info.cfg.stpath;
     $('ep-alarm').value = info.cfg.alpath;
-    if (hasResultPath()) $('ep-result').value = info.cfg.srpath;
 }
 
 // Full URLs the reports would go to, with the host and port being edited.
@@ -200,10 +166,9 @@ function updateUrlPreview() {
     const base = `http://${host}:${port}`;
     $('ep-status-url').textContent = base + $('ep-status').value.trim();
     $('ep-alarm-url').textContent = base + $('ep-alarm').value.trim();
-    $('ep-result-url').textContent = base + $('ep-result').value.trim();
 }
 
-// Same rule as the firmware (src/common/Settings.cpp).
+// Same rule as the firmware (src/settings/Settings.cpp).
 function checkPath(path, name) {
     if (!path.startsWith('/')) return `${name} must start with /.`;
     if (path.length > 100) return `${name} must be at most 100 characters.`;
@@ -221,12 +186,6 @@ function fillParams() {
         $(`prm-lmax-${i}`).value = lim[1];
     });
     p.home.forEach((q, i) => { $(`prm-home-${i}`).value = q; });
-    $('prm-approach').value = p.approach;
-    $('prm-feed').value = p.feed_max;
-    $('prm-vhost').value = p.vhost;
-    $('prm-vport').value = p.vport;
-    $('prm-vpath').value = p.vpath;
-    $('prm-vtimeout').value = p.vtimeout;
     $('prm-baud').value = String(p.baud);
 }
 
@@ -281,8 +240,7 @@ serial.onLine = (line) => {
     }
     let kind = 'rx';
     if (line.includes('[Nano OK]') || line.startsWith('#CFG:OK') || line.startsWith('#J:OK') ||
-        line.startsWith('#SR:OK') || line.startsWith('#GR:OK') || line.startsWith('#PRM:OK') ||
-        line.startsWith('#ST:OK') || line.startsWith('#CV:OK') || line === '#CV:DONE') kind = 'success';
+        line.startsWith('#GR:OK') || line.startsWith('#PRM:OK')) kind = 'success';
     if (line.includes('IK FAIL') || line.includes('ERR') || line.includes('ERROR') ||
         line.includes('Unknown command') || line.includes('Format error')) kind = 'error';
     log(line, kind);
@@ -309,7 +267,6 @@ $('btn-permit-on').addEventListener('click', () => send('PERMIT 1'));
 $('btn-permit-off').addEventListener('click', () => send('PERMIT 0'));
 $('btn-home').addEventListener('click', () => send('HOME'));
 $('btn-stop').addEventListener('click', () => send('STOP'));
-$('btn-start').addEventListener('click', () => send('START'));
 
 $('btn-xyz').addEventListener('click', () => {
     const v = ['in-x', 'in-y', 'in-z'].map((id) => parseFloat($(id).value));
@@ -383,25 +340,6 @@ $('in-grip').addEventListener('keydown', (e) => { if (e.key === 'Enter') gripTo(
 // Sent on release only, so dragging does not flood the serial line.
 $('rng-grip').addEventListener('change', () => gripTo(parseFloat($('rng-grip').value)));
 
-// ---------------- Conveyor ----------------
-
-const CONV_MAX_MM = 470;  // sorting::kConveyorMaxDistanceMm
-
-function convJog(dir) {
-    const custom = $('in-conv').value.trim();
-    const mm = custom ? parseInt(custom, 10) : parseInt($('sel-conv-step').value, 10);
-    if (!(mm >= 1 && mm <= CONV_MAX_MM)) {
-        log(`Conveyor distance must be 1 to ${CONV_MAX_MM} mm.`, 'error');
-        return;
-    }
-    send(`CV ${dir} ${mm}`);
-}
-
-$('btn-conv-fwd').addEventListener('click', () => convJog('F'));
-$('btn-conv-back').addEventListener('click', () => convJog('B'));
-$('btn-conv-stop').addEventListener('click', () => send('CV STOP'));
-$('in-conv').addEventListener('keydown', (e) => { if (e.key === 'Enter') convJog('F'); });
-
 // ---------------- Engineering parameters ----------------
 
 JOINT_NAMES.forEach((name, i) => {
@@ -442,16 +380,6 @@ $('btn-prm-home').addEventListener('click', () => {
     savePrm(`PRM HOME ${q.join(' ')}`);
 });
 $('btn-prm-home-here').addEventListener('click', () => savePrm('PRM HOME HERE'));
-$('btn-prm-approach').addEventListener('click', () => savePrm(`PRM APPROACH ${num('prm-approach')}`));
-$('btn-prm-feed').addEventListener('click', () => savePrm(`PRM FEED ${num('prm-feed')}`));
-$('btn-prm-vision').addEventListener('click', () => {
-    const host = $('prm-vhost').value.trim(), path = $('prm-vpath').value.trim();
-    if (!host) { $('prm-hint').textContent = 'Enter the vision host.'; return; }
-    const err = checkPath(path, 'The vision path');
-    if (err) { $('prm-hint').textContent = err; return; }
-    savePrm(`PRM VHOST ${host}`, `PRM VPORT ${num('prm-vport')}`, `PRM VPATH ${path}`,
-            `PRM VTIMEOUT ${num('prm-vtimeout')}`);
-});
 $('btn-prm-baud').addEventListener('click', () => {
     const b = $('prm-baud').value;
     if (!confirm(`Store baud rate ${b}? It is used after Reboot; then pick ${b} next to Connect and reconnect.`)) return;
@@ -459,7 +387,7 @@ $('btn-prm-baud').addEventListener('click', () => {
 });
 $('btn-prm-reload').addEventListener('click', () => { prmDirty = false; fillParams(); });
 $('btn-prm-default').addEventListener('click', () => {
-    if (confirm('Forget every stored engineering parameter (mechanics, vision, baud) and apply the firmware defaults now?')) savePrm('PRM DEFAULT');
+    if (confirm('Forget every stored engineering parameter (mechanics, baud) and apply the firmware defaults now?')) savePrm('PRM DEFAULT');
 });
 
 // ---------------- Configuration ----------------
@@ -496,7 +424,7 @@ $('btn-save').addEventListener('click', async () => {
 
 // ---------------- SCADA endpoints ----------------
 
-['ep-status', 'ep-alarm', 'ep-result'].forEach((id) => {
+['ep-status', 'ep-alarm'].forEach((id) => {
     $(id).addEventListener('input', () => { epDirty = true; updateUrlPreview(); });
 });
 ['cfg-gwhost', 'cfg-gwport'].forEach((id) => {
@@ -523,17 +451,13 @@ $('btn-ep-save').addEventListener('click', async () => {
     if (!(port >= 1 && port <= 65535)) { $('ep-hint').textContent = 'The receiver port must be 1 to 65535.'; return; }
     const status = $('ep-status').value.trim();
     const alarm = $('ep-alarm').value.trim();
-    const withResult = hasResultPath();
-    const result = $('ep-result').value.trim();
-    const error = checkPath(status, 'The status path') || checkPath(alarm, 'The alarm path') ||
-        (withResult ? checkPath(result, 'The sorting result path') : null);
+    const error = checkPath(status, 'The status path') || checkPath(alarm, 'The alarm path');
     if (error) { $('ep-hint').textContent = error; return; }
 
     await send(`SET GWHOST ${host}`);
     await send(`SET GWPORT ${port}`);
     await send(`SET STPATH ${status}`);
     await send(`SET ALPATH ${alarm}`);
-    if (withResult) await send(`SET SRPATH ${result}`);
     $('ep-hint').textContent = 'Saved. Reports go to the new receiver now.';
     epDirty = false;
 });
@@ -544,19 +468,8 @@ $('btn-ep-default').addEventListener('click', async () => {
     // An empty value removes the stored path.
     await send('SET STPATH');
     await send('SET ALPATH');
-    if (hasResultPath()) await send('SET SRPATH');
     $('ep-hint').textContent = 'Stored paths cleared. The firmware defaults are in use now.';
     epDirty = false;
-});
-
-$('btn-ep-test').addEventListener('click', async () => {
-    if (!hasResultPath()) return;
-    const url = `http://${info.wifi.gwhost}:${info.wifi.gwport}${info.wifi.srpath}`;
-    if (!confirm(`Send one sorting result with example values (part 10234, Repo3) to ${url}?\n\n` +
-                 'The receiver records it like a real part. If the path is wrong, the board keeps ' +
-                 'retrying it and later reports wait behind it until the next reboot.')) return;
-    await send('SRTEST');
-    $('ep-hint').textContent = `Test result queued for ${url}. Check the receiver and the serial log.`;
 });
 
 $('btn-reboot').addEventListener('click', () => {

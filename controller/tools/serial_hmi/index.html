@@ -223,16 +223,6 @@
                 </div>
                 <div class="alarm-box" id="v-alarms">No active alarm.</div>
 
-                <!-- Sorting build only -->
-                <div id="sequence-block" hidden>
-                    <div class="card-title section-gap">Sorting</div>
-                    <div class="tiles">
-                        <div class="tile"><div class="tile-label">Part at dock</div><div class="tile-value small" id="v-part">--</div></div>
-                        <div class="tile"><div class="tile-label">Conveyor</div><div class="tile-value small" id="v-conv">--</div></div>
-                        <div class="tile"><div class="tile-label">Sorted / manual</div><div class="tile-value small" id="v-sorted">--</div></div>
-                        <div class="tile"><div class="tile-label">Last part</div><div class="tile-value small" id="v-last-part">--</div></div>
-                    </div>
-                </div>
             </section>
 
             <section class="card">
@@ -275,7 +265,7 @@
                             </div>
                         </div>
                     </div>
-                    <div class="hint">Hold SW 1 s: manual mode on / off. Click in manual mode: gripper open / close (sorting).</div>
+                    <div class="hint">Hold SW 1 s: manual mode on / off. Click in manual mode: gripper open / close.</div>
                 </div>
             </section>
         </div>
@@ -289,10 +279,9 @@
                 <div class="row">
                     <button id="btn-permit-on" class="btn btn-success need-conn">Permit ON</button>
                     <button id="btn-permit-off" class="btn btn-secondary need-conn">Permit OFF</button>
-                    <button id="btn-start" class="btn btn-primary need-conn" hidden title="IDLE -> AUTO, same as /controller/start">Start AUTO</button>
-                    <button id="btn-stop" class="btn btn-danger need-conn" title="Stops the motion; during AUTO or the recovery it is a STOP (permit 0)">Stop</button>
+                    <button id="btn-stop" class="btn btn-danger need-conn" title="Stops the motion; during the recovery it is a STOP (permit 0)">Stop</button>
                 </div>
-                <div class="hint" id="run-hint">Permit ON: STOP -> (open gripper, home) -> IDLE. Start AUTO needs IDLE. Permit OFF or any alarm: STOP.</div>
+                <div class="hint" id="run-hint">Permit ON: STOP -> (open gripper, home) -> IDLE. Permit OFF or the obstacle alarm: STOP.</div>
             </section>
 
             <section class="card">
@@ -317,10 +306,10 @@
                     <button id="btn-home" class="btn btn-secondary need-conn">Home</button>
                 </div>
                 <div id="joint-rows" class="section-gap"></div>
-                <div class="hint" id="jog-hint">Serial moves work without the running permit. They are refused in manual mode, while an HTTP command is running, and (joints 1 to 3) while the obstacle alarm is active.</div>
+                <div class="hint" id="jog-hint">Serial moves and GRIP work in IDLE only (STOP: nothing moves). They are refused while a command is running.</div>
             </section>
 
-            <!-- Gripper, sorting build only -->
+            <!-- Gripper -->
             <section class="card" id="gripper-card" hidden>
                 <div class="card-title">Gripper <span id="badge-grip" class="badge badge-secondary">--</span></div>
                 <div class="tiles tiles-3">
@@ -346,30 +335,6 @@
                 <div class="hint">IDLE only. Use it to find the open / closed angles, then store them under Configure &rsaquo; Mechanics. The jog step is the one of Jog.</div>
             </section>
 
-            <section class="card" id="conveyor-card" hidden>
-                <div class="card-title">Conveyor <span id="badge-conv" class="badge badge-secondary">--</span></div>
-                <div class="row">
-                    <span class="joint-name">Jog distance<br><span class="joint-range" id="conv-range">1 to 470 mm</span></span>
-                    <select id="sel-conv-step" class="field" style="flex:0 0 auto; padding:3px 6px; font-size:12px;" aria-label="Conveyor jog distance">
-                        <option value="5">5 mm</option>
-                        <option value="10">10 mm</option>
-                        <option value="50" selected>50 mm</option>
-                        <option value="100">100 mm</option>
-                        <option value="470">470 mm (full belt)</option>
-                    </select>
-                </div>
-                <div class="row">
-                    <span class="joint-name">Custom</span>
-                    <input id="in-conv" class="field num" type="number" min="1" max="470" step="1" placeholder="mm" aria-label="Conveyor custom distance">
-                    <span class="hint" style="margin:0">blank = use the jog distance</span>
-                </div>
-                <div class="row section-gap">
-                    <button id="btn-conv-back" class="btn btn-secondary need-conn" aria-label="Conveyor backward">&#9664; Backward</button>
-                    <button id="btn-conv-stop" class="btn btn-danger need-conn">Stop belt</button>
-                    <button id="btn-conv-fwd" class="btn btn-primary need-conn" aria-label="Conveyor forward">Forward &#9654;</button>
-                </div>
-                <div class="hint">IDLE only, refused while a command runs (same rules as move-conveyor). Stop belt stops only the conveyor; the machine mode does not change.</div>
-            </section>
         </div>
 
         <!-- ============ Column 3: Configure (stored on the board) ============ -->
@@ -404,27 +369,15 @@
                 <div class="hint url-preview" id="ep-status-url">--</div>
                 <div class="row"><label for="ep-alarm">Alarm path</label><input id="ep-alarm" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
                 <div class="hint url-preview" id="ep-alarm-url">--</div>
-                <div id="ep-result-block" hidden>
-                    <div class="row"><label for="ep-result">Result path</label><input id="ep-result" class="field" type="text" maxlength="100" autocomplete="off" spellcheck="false"></div>
-                    <div class="hint url-preview" id="ep-result-url">--</div>
-                </div>
                 <div class="row section-gap">
                     <label></label>
                     <button id="btn-ep-save" class="btn btn-primary need-conn">Save SCADA</button>
                     <button id="btn-ep-default" class="btn btn-secondary need-conn" title="Forget the stored paths and use the defaults built into the firmware">Default paths</button>
                     <button id="btn-ep-reload" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
-                    <button id="btn-ep-test" class="btn btn-secondary need-conn" title="Send one sorting result report with example values to the path in use now" hidden>Send test result</button>
                 </div>
                 <div class="hint" id="ep-hint">Reports switch to the new receiver at once; the current status and active alarms are sent to it again.</div>
 
-                <!-- Sorting build only -->
-                <div id="vision-block" hidden>
-                    <div class="sub-title">Vision phone (3.1)</div>
-                    <div class="row"><label for="prm-vhost">Host</label><input id="prm-vhost" class="field prm" type="text" maxlength="63" spellcheck="false"></div>
-                    <div class="row"><label for="prm-vport">Port</label><input id="prm-vport" class="field num prm" type="number" min="1" max="65535"><label for="prm-vtimeout" style="width:auto">Timeout</label><input id="prm-vtimeout" class="field num prm" type="number" step="500"><span class="tile-unit">ms</span></div>
-                    <div class="row"><label for="prm-vpath">Path</label><input id="prm-vpath" class="field prm" type="text" maxlength="100" spellcheck="false"></div>
-                    <div class="row"><label></label><button id="btn-prm-vision" class="btn btn-primary need-conn">Save vision</button></div>
-
+                <div id="baud-block" hidden>
                     <div class="sub-title">Serial port <span id="badge-prm-baud" class="badge badge-warning" hidden>Reboot to apply</span></div>
                     <div class="row"><label for="prm-baud">Baud rate</label>
                         <select id="prm-baud" class="field prm" style="flex:0 0 auto">
@@ -442,7 +395,7 @@
                 </div>
             </section>
 
-            <!-- Mechanics, sorting build only -->
+            <!-- Mechanics -->
             <section class="card" id="params-card" hidden>
                 <div class="card-title">Mechanics</div>
                 <div class="sub-title">Gripper angles (servo &deg;)</div>
@@ -468,14 +421,11 @@
                     <button id="btn-prm-home-here" class="btn btn-secondary need-conn" title="Store the current joint angles as home">Use current pose</button>
                 </div>
 
-                <div class="sub-title">Sequence</div>
-                <div class="row"><label for="prm-approach">Approach height</label><input id="prm-approach" class="field num prm" type="number" step="1"><span class="tile-unit">mm</span><button id="btn-prm-approach" class="btn btn-primary need-conn">Save</button></div>
-                <div class="row"><label for="prm-feed">Feed max</label><input id="prm-feed" class="field num prm" type="number" step="10"><span class="tile-unit">mm</span><button id="btn-prm-feed" class="btn btn-primary need-conn">Save</button></div>
 
                 <div class="row section-gap">
                     <label></label>
                     <button id="btn-prm-reload" class="btn btn-secondary need-conn" title="Discard edits and show what is stored on the board">Reload</button>
-                    <button id="btn-prm-default" class="btn btn-secondary need-conn" title="Forget every stored engineering parameter (vision, baud, mechanics)">Defaults</button>
+                    <button id="btn-prm-default" class="btn btn-secondary need-conn" title="Forget every stored engineering parameter (baud, mechanics)">Defaults</button>
                 </div>
                 <div class="hint" id="prm-hint">Changed only in IDLE or STOP.</div>
             </section>
