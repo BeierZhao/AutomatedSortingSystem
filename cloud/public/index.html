@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -56,16 +56,16 @@
 </head>
 <body>
 <div class="app">
-  <div id="view"><div class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div></div>
+  <div id="view"><div class="hint">Drag to rotate · Scroll to zoom · Right-drag to pan</div></div>
   <aside>
-    <h1>4-DOF 机械臂 · 数字孪生</h1>
-    <div class="sub">数据由 ESP32 直接上报到 Cloudflare</div>
-    <span id="link" class="pill"><span class="dot"></span><span id="linkText">连接中…</span></span>
+    <h1>4-DOF Arm · Digital Twin</h1>
+    <div class="sub">Live data reported by the ESP32 directly to Cloudflare</div>
+    <span id="link" class="pill"><span class="dot"></span><span id="linkText">Connecting…</span></span>
 
-    <h2>关节角 (°)</h2>
+    <h2>Joint Angles (°)</h2>
     <div id="joints"></div>
 
-    <h2>TCP 坐标 (mm)</h2>
+    <h2>TCP Position (mm)</h2>
     <div class="tcp">
       <div><span>X</span><b id="tx" class="num">–</b></div>
       <div><span>Y</span><b id="ty" class="num">–</b></div>
@@ -73,8 +73,8 @@
     </div>
 
     <div class="foot">
-      <div>前端 FK 与上报 TCP 偏差：<span id="fkErr" class="num">–</span></div>
-      <div>ESP32 运行时间：<span id="uptime" class="num">–</span></div>
+      <div>FK vs. reported TCP error: <span id="fkErr" class="num">–</span></div>
+      <div>ESP32 uptime: <span id="uptime" class="num">–</span></div>
     </div>
   </aside>
 </div>

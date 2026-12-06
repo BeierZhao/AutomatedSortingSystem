@@ -13,10 +13,10 @@ const ARM = {
   l2: 155, // elbow to wrist
   tool: { radial: 0, z: -85 }, // gripper: TCP 85 mm below the wrist point
   joints: [
-    { name: "J1 底座 Base", min: -70, max: 70 },
-    { name: "J2 大臂 Shoulder", min: 25, max: 110 },
-    { name: "J3 小臂 Elbow", min: 5, max: 50 },
-    { name: "J4 腕部 Wrist", min: -70, max: 70 },
+    { name: "J1 Base", min: -70, max: 70 },
+    { name: "J2 Shoulder", min: 25, max: 110 },
+    { name: "J3 Elbow", min: 5, max: 50 },
+    { name: "J4 Wrist", min: -70, max: 70 },
   ],
   home: [0, 67, 32, 0],
 };
@@ -243,7 +243,7 @@ async function poll() {
     if (!res.ok) throw new Error("HTTP " + res.status);
     const { pose: p, server_time } = await res.json();
     if (!p) {
-      showLink("off", "还没有收到 ESP32 的数据");
+      showLink("off", "No data received from the ESP32 yet");
     } else {
       const age = server_time - p.updated_at;
       if (p.updated_at !== lastUpdatedAt) {
@@ -257,11 +257,11 @@ async function poll() {
         }
         showPanel(p);
       }
-      if (age < STALE_MS) showLink("ok", `在线 · ${(age / 1000).toFixed(1)} s 前更新`);
-      else showLink("off", `离线 · 最后更新 ${new Date(p.updated_at).toLocaleTimeString()}`);
+      if (age < STALE_MS) showLink("ok", `Online · updated ${(age / 1000).toFixed(1)} s ago`);
+      else showLink("off", `Offline · last update ${new Date(p.updated_at).toLocaleTimeString("en-US")}`);
     }
   } catch (e) {
-    showLink("stale", "无法连接服务器");
+    showLink("stale", "Cannot reach server");
   }
 }
 
