@@ -25,3 +25,9 @@
 #define NET_SCADA_STATUS_PATH "/system/webdev/SortingDemo/report_status"
 #define NET_SCADA_ALARM_PATH "/scada/report-alarm"
 #define NET_SCADA_RESULT_PATH "/scada/report-sorting-result"
+
+// Cloud twin page (arm4dof build): the POST endpoint on Cloudflare Pages and
+// the token that the page expects in X-Device-Token (its DEVICE_TOKEN
+// variable). An empty URL turns reporting off.
+#define NET_CLOUD_URL ""
+#define NET_CLOUD_TOKEN ""

@@ -24,6 +24,12 @@
         "--no-browser"
       ],
       "port": 8093
+    },
+    {
+      "name": "cloud-twin-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["cloud/dev/server.mjs", "--port", "8095", "--demo"],
+      "port": 8095
     }
   ]
 }
