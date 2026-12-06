@@ -11,6 +11,7 @@
 #include "ArmDriver.h"
 #include "ArmMachine.h"
 #include "BoardPins.h"
+#include "CloudReporter.h"
 #include "ControllerApi.h"
 #include "EngParams.h"
 #include "Gripper.h"
@@ -36,10 +37,12 @@ static Gripper gripper;
 static ObstacleMonitor obstacle;
 static Joystick joystick(machine);
 static Recovery recovery;
+static CloudReporter cloud;
 
 // Runs in the obstacle task when the alarm is raised or cleared. Raised:
-// freeze, permit = 0, STOP (in MANUAL nothing happens: manual mode skips
-// every interlock). The permit guard keeps STOP while it is active.
+// freeze, permit = 0, STOP. In MANUAL the arm freezes and stays in MANUAL;
+// the joystick cannot move the TCP until the alarm clears. The permit guard
+// keeps STOP while it is active.
 static void onObstacleAlarm(bool active) {
     machine.setTcpBlocked(active);
     scada.reportAlarm(safety::kObstacleAlarmMessage, active);
@@ -308,7 +311,7 @@ void setup() {
 
     MachineOptions opts;
     opts.wristFollowsTravel = true;       // the sensor faces where the arm goes
-    opts.manualIgnoresInterlocks = true;  // MANUAL: the operator's eyes only
+    opts.manualIgnoresInterlocks = false;  // MANUAL: the obstacle alarm still freezes
     opts.consoleJogOnlyInIdle = true;     // STOP: nothing moves
     machine.begin(cfg, opts);
 
@@ -343,6 +346,7 @@ void setup() {
     api.addReadEndpoint("/controller/get-obstacle-distance",
                         [](JsonObject out) { out["distance"] = obstacle.distanceMm(); });
     api.begin();
+    cloud.begin(driver, machine, NET_CLOUD_URL, NET_CLOUD_TOKEN);  // web twin
 
     obstacle.begin(pins::kUltrasonicTrig, pins::kUltrasonicEcho, onObstacleAlarm);
     joystick.begin(pins::kJoystickVrx, pins::kJoystickVry, pins::kJoystickSw);

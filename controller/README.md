@@ -41,7 +41,7 @@ Every `src/` folder is on the include path (`platformio.ini`), so headers are in
 | --- | --- | --- | --- | --- |
 | **STOP** | `stop` | Nothing moves; servos hold, the gripper keeps its state. Serial engineering parameters and network settings | Power-up (the permit is never stored); permit 1 -> 0; the obstacle alarm (forces permit = 0) | permit = 1 -> recovery: open the gripper, move home -> IDLE. While the obstacle alarm is active, permit = 1 is refused (stays 0) |
 | **IDLE** | `idle` | HTTP motion 4.2, 4.3; serial jogs, `GRIP`, engineering parameters | Recovery done | Long press of the joystick button -> MANUAL; permit = 0 or the obstacle alarm -> STOP |
-| **MANUAL** | `manual` | Joystick moves the TCP in X-Y (Z held); a short click opens / closes the gripper. Every interlock and alarm is ignored (the operator watches) | Long press (1 s) of the joystick button, from any mode. Clears the permit | Long press again -> STOP |
+| **MANUAL** | `manual` | Joystick moves the TCP in X-Y (Z held); a short click opens / closes the gripper. The obstacle alarm freezes the arm and blocks joystick moves until it clears; the mode stays MANUAL | Long press (1 s) of the joystick button, from any mode. Clears the permit | Long press again -> STOP |
 
 The serial `STOP` is a STOP (permit = 0) while the recovery runs, otherwise it only stops a jog. The wrist turns toward the direction of each horizontal move (the ultrasonic sensor is on the front of the gripper).
 
@@ -230,7 +230,7 @@ Raise these for team review.
 12. The obstacle distance is the median of five readings at 20 Hz, so the alarm reacts after about 150 ms.
 13. The joystick centre is read at power-up, so the stick must be released then.
 14. During the recovery after permit = 1 (gripper opens, arm moves home) the status stays `"stop"` and HTTP motion is `"rejected"`; `"idle"` is reported once the arm is home. A permit = 1 refused because of an active obstacle alarm sends `"stop"` again. If the move home is refused, the machine goes back to STOP.
-15. The obstacle alarm clears itself (distance back above the clear threshold). In MANUAL alarms change nothing.
+15. The obstacle alarm clears itself (distance back above the clear threshold). In MANUAL the alarm freezes the arm and the joystick cannot move the TCP until the alarm clears; the mode stays MANUAL.
 16. Engineering parameters and network settings (`PRM`, `SET`, `FACTORY`) are refused outside IDLE and STOP.
 
 ## Trying it without the gateway

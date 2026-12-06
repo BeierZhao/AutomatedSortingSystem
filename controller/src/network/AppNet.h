@@ -12,6 +12,15 @@
 #include "NetConfig.example.h"
 #endif
 
+// Cloud twin (see cloud/ in the repository root). For NetConfig.h files
+// made before it existed: empty URL = reporting off.
+#ifndef NET_CLOUD_URL
+#define NET_CLOUD_URL ""
+#endif
+#ifndef NET_CLOUD_TOKEN
+#define NET_CLOUD_TOKEN ""
+#endif
+
 #include "ControllerApi.h"
 #include "Settings.h"
 

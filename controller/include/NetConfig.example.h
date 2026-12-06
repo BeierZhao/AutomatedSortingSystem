@@ -22,3 +22,9 @@
 #define NET_SCADA_PORT 8088
 #define NET_SCADA_STATUS_PATH "/system/webdev/SortingDemo/report_status"
 #define NET_SCADA_ALARM_PATH "/scada/report-alarm"
+
+// Cloud twin page: the POST endpoint on Cloudflare Pages and the token that
+// the page expects in X-Device-Token (its DEVICE_TOKEN secret). An empty URL
+// turns reporting off.
+#define NET_CLOUD_URL "https://arm4dof-twin.pages.dev/api/pose"
+#define NET_CLOUD_TOKEN ""
