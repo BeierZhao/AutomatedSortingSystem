@@ -7,7 +7,6 @@
 #include "ArmDriver.h"
 #include "ArmMachine.h"
 #include "BoardPins.h"
-#include "CloudReporter.h"
 #include "ControllerApi.h"
 #include "HmiCommands.h"
 #include "Joystick.h"
@@ -27,7 +26,6 @@ static ControllerApi api(machine, NET_CONTROLLER_HTTP_PORT);
 static ScadaClient scada;
 static ObstacleMonitor obstacle;
 static Joystick joystick(machine);
-static CloudReporter cloud;
 
 // Runs in the obstacle task when the alarm is raised or cleared.
 static void onObstacleAlarm(bool active) {
@@ -80,7 +78,6 @@ void setup() {
     api.addReadEndpoint("/controller/get-obstacle-distance",
                         [](JsonObject out) { out["distance"] = obstacle.distanceMm(); });
     api.begin();
-    cloud.begin(driver, machine, NET_CLOUD_URL, NET_CLOUD_TOKEN);  // web twin
 
     obstacle.begin(pins::kUltrasonicTrig, pins::kUltrasonicEcho, onObstacleAlarm);
     joystick.begin(pins::kJoystickVrx, pins::kJoystickVry, pins::kJoystickSw);
